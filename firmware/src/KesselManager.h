@@ -54,7 +54,7 @@ class KesselManager {
     uint8_t digits = 0, factor = 1;
     uint8_t ioMode = 0, ioState = 0;
     char unit[6] = "";
-    char title[44] = "";
+    char title[80] = "";
   };
 
  private:
@@ -95,7 +95,7 @@ class KesselManager {
 
   unsigned long _lastCheckMs = 0;
 
-  // Kesselmenue: Eintraege im PSRAM (bis 4000 x 70 B)
+  // Kesselmenue: Eintraege im PSRAM (bis 4000 x 106 B)
   template <class T>
   struct PsAlloc {
     using value_type = T;

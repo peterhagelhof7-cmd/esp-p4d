@@ -52,7 +52,7 @@ class P4Com {
     uint16_t parent = 0;
     uint16_t child = 0;
     uint16_t address = 0;
-    char description[44] = "";
+    char description[80] = "";
   };
 
   // Einstellung (p4io.c getParameter). Anzeige: value / factor mit digits
