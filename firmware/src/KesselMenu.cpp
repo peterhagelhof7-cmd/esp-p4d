@@ -16,8 +16,9 @@ constexpr size_t kMaxFind = 150;
 constexpr size_t kMaxLevel = 400;          // Eintraege je Ebene in einer Antwort
 }  // namespace
 
-bool KesselManager::requestMenuScan(String& reason, uint16_t gapMs) {
+bool KesselManager::requestMenuScan(String& reason, uint16_t gapMs, uint8_t spacer) {
   _menuGapMs = gapMs > 500 ? 500 : gapMs;
+  _menuSpacer = spacer > 2 ? 0 : spacer;
   if (_menuPhase != menuIdle || _menuRequested) {
     reason = "Das Kesselmenü wird gerade schon gelesen.";
     return false;
@@ -49,7 +50,7 @@ void KesselManager::startMenuScan() {
   _menuStartMs = millis();
   _menuNote = "";
   _menuSame = 0;
-  Log::add("Lese Kesselmenü (Pause %u ms) ...", (unsigned)_menuGapMs);
+  Log::add("Lese Kesselmenü (Pause %u ms, Zwischenabfrage %u) ...", (unsigned)_menuGapMs, (unsigned)_menuSpacer);
 }
 
 void KesselManager::finishMenu(bool ok, const char* noteIn) {
@@ -117,6 +118,19 @@ void KesselManager::stepMenu() {
     // 10 ms Restbytes (RequestClean), die Leitung ist also immer kurz still.
     // Ohne Pause lieferte der S3200 auf Next immer wieder den ersten Eintrag.
     if (_menuGapMs) delay(_menuGapMs);
+    // Versuch (S3200 50.04.05.07): zwei Menue-Anfragen direkt hintereinander
+    // beantwortet der Kessel mit dem ersten Eintrag. Eine andere (lesende)
+    // Abfrage dazwischen: 1 = Check, 2 = erster Wert aus dem Katalog.
+    if (_menuReads > 0 && _menuSpacer) {
+      bool ok;
+      if (_menuSpacer == 2 && !_values.empty()) {
+        int16_t raw;
+        ok = _p4.getValue(_values[0].spec.address, raw);
+      } else {
+        ok = _p4.check();
+      }
+      result(ok);
+    }
     P4Com::MenuItem m;
     P4Com::ListResult r = _p4.getMenuItem(_menuReads == 0, m);
     result(r != P4Com::listFail);

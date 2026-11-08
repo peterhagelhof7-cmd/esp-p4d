@@ -429,7 +429,8 @@ void WebServerManager::begin() {
       uint16_t gap = 20;  // Ruhepause je Menue-Anfrage in ms (zum Ausprobieren: ?gap=)
       if (r->hasParam("gap")) gap = (uint16_t)strtoul(r->getParam("gap")->value().c_str(), nullptr, 10);
       else if (r->hasParam("gap", true)) gap = (uint16_t)strtoul(r->getParam("gap", true)->value().c_str(), nullptr, 10);
-      bool ok = _kessel.requestMenuScan(reason, gap);
+      uint8_t spacer = r->hasParam("spacer") ? (uint8_t)strtoul(r->getParam("spacer")->value().c_str(), nullptr, 10) : 0;
+      bool ok = _kessel.requestMenuScan(reason, gap, spacer);
       r->send(ok ? 200 : 409, "text/plain; charset=utf-8", reason);
     });
   };
