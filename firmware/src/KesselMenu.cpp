@@ -114,13 +114,13 @@ const char* KesselManager::menuTypeName(uint8_t type) {
 // Ein Schritt = hoechstens eine COM1-Transaktion.
 void KesselManager::stepMenu() {
   if (_menuPhase == menuItems) {
-    // Ruhepause vor jeder Anfrage: linux-p4d liest nach jeder Antwort noch bis
-    // 10 ms Restbytes (RequestClean), die Leitung ist also immer kurz still.
-    // Ohne Pause lieferte der S3200 auf Next immer wieder den ersten Eintrag.
+    // Optionale Ruhepause (Versuchsoption ?gap=; 20-300 ms halfen NICHT).
     if (_menuGapMs) delay(_menuGapMs);
-    // Versuch (S3200 50.04.05.07): zwei Menue-Anfragen direkt hintereinander
-    // beantwortet der Kessel mit dem ersten Eintrag. Eine andere (lesende)
-    // Abfrage dazwischen: 1 = Check, 2 = erster Wert aus dem Katalog.
+    // Am S3200 (Software 50.04.05.07) gesehen: zwei Menue-Anfragen direkt
+    // hintereinander beantwortet der Kessel immer mit dem ersten Eintrag
+    // (Antwort-Befehl 0x37). Mit einer anderen lesenden Abfrage dazwischen
+    // laeuft der Baum sauber durch (1327 Eintraege): 1 = Check (Standard),
+    // 2 = erster Wert aus dem Katalog, 0 = aus (wie linux-p4d).
     if (_menuReads > 0 && _menuSpacer) {
       bool ok;
       if (_menuSpacer == 2 && !_values.empty()) {
@@ -159,7 +159,7 @@ void KesselManager::stepMenu() {
       _menuSame = same ? _menuSame + 1 : 0;
       if (_menuSame >= 20) {
         _menuNew.clear();
-        finishMenu(false, "Kessel liefert immer denselben Menüeintrag (Pause zu kurz?)");
+        finishMenu(false, "Kessel liefert immer denselben Menüeintrag (ohne Zwischenabfrage?)");
         return;
       }
     }

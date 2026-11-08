@@ -75,9 +75,9 @@ void KesselManager::loop() {
     stepCatalog();
     return;
   }
-  // Listen (First/Next) am Stueck lesen: jede andere Abfrage dazwischen setzt
-  // den Listenzeiger des Kessels zurueck (am S3200 gesehen: Next liefert dann
-  // wieder den ersten Menueeintrag). Deshalb vor der Zustandsabfrage.
+  // Listen (First/Next) ohne Zustands-/Werteabfragen dazwischen lesen, damit
+  // nichts den Listenzeiger des Kessels stoert (Menue: nur die gezielte
+  // Zwischenabfrage aus stepMenu). Deshalb vor der Zustandsabfrage.
   if (_menuPhase == menuItems) {
     stepMenu();
     return;

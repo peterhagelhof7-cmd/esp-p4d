@@ -38,9 +38,9 @@ class KesselManager {
   // die Einstellungen (0x55) bzw. Ein-/Ausgaenge (0x44-0x46) einlesen. Laeuft
   // abwechselnd mit der normalen Werte-Abfrage. Ergebnis bleibt bis zum Neustart.
   // false = laeuft schon / keine Verbindung / zu wenig Speicher (Grund in reason).
-  // gapMs = Ruhepause vor jeder Menue-Anfrage (Standard 20 ms, siehe KesselMenu.cpp)
-  // spacer = Zwischenabfrage vor jedem Next (0 aus, 1 Check, 2 Wert), siehe KesselMenu.cpp
-  bool requestMenuScan(String& reason, uint16_t gapMs = 20, uint8_t spacer = 0);
+  // gapMs = Ruhepause vor jeder Menue-Anfrage (Standard 0, Versuchsoption)
+  // spacer = Zwischenabfrage vor jedem Next (1 = Check, Standard; 0 aus, 2 Wert), siehe KesselMenu.cpp
+  bool requestMenuScan(String& reason, uint16_t gapMs = 0, uint8_t spacer = 1);
   String menuStatusJson();
   String menuChildrenJson(uint16_t parent);     // Eintraege unter parent + Pfad
   String menuFindJson(const String& query);     // Suche im Titel (max. 150)
@@ -123,8 +123,8 @@ class KesselManager {
   uint16_t _menuReads = 0;
   size_t _menuNext = 0;
   uint32_t _menuFailures = 0;
-  uint16_t _menuGapMs = 20;
-  uint8_t _menuSpacer = 0;
+  uint16_t _menuGapMs = 0;
+  uint8_t _menuSpacer = 1;
   uint16_t _menuSame = 0;
   unsigned long _menuStartMs = 0, _menuDoneMs = 0, _menuTookMs = 0;
   String _menuNote;
