@@ -13,9 +13,11 @@ namespace {
 constexpr size_t kMaxMenu = 4000;          // Schutz gegen endlose Listen
 constexpr uint8_t kMaxMenuRestarts = 3;    // COM1-Fehler im Baum -> von vorn
 constexpr size_t kMaxFind = 150;
+constexpr size_t kMaxLevel = 400;          // Eintraege je Ebene in einer Antwort
 }  // namespace
 
-bool KesselManager::requestMenuScan(String& reason) {
+bool KesselManager::requestMenuScan(String& reason, uint16_t gapMs) {
+  _menuGapMs = gapMs > 500 ? 500 : gapMs;
   if (_menuPhase != menuIdle || _menuRequested) {
     reason = "Das Kesselmenü wird gerade schon gelesen.";
     return false;
@@ -46,7 +48,8 @@ void KesselManager::startMenuScan() {
   _menuFailures = 0;
   _menuStartMs = millis();
   _menuNote = "";
-  Log::add("Lese Kesselmenü ...");
+  _menuSame = 0;
+  Log::add("Lese Kesselmenü (Pause %u ms) ...", (unsigned)_menuGapMs);
 }
 
 void KesselManager::finishMenu(bool ok, const char* noteIn) {
@@ -110,6 +113,10 @@ const char* KesselManager::menuTypeName(uint8_t type) {
 // Ein Schritt = hoechstens eine COM1-Transaktion.
 void KesselManager::stepMenu() {
   if (_menuPhase == menuItems) {
+    // Ruhepause vor jeder Anfrage: linux-p4d liest nach jeder Antwort noch bis
+    // 10 ms Restbytes (RequestClean), die Leitung ist also immer kurz still.
+    // Ohne Pause lieferte der S3200 auf Next immer wieder den ersten Eintrag.
+    if (_menuGapMs) delay(_menuGapMs);
     P4Com::MenuItem m;
     P4Com::ListResult r = _p4.getMenuItem(_menuReads == 0, m);
     result(r != P4Com::listFail);
@@ -130,6 +137,18 @@ void KesselManager::stepMenu() {
       return;
     }
     _menuReads++;
+    if (r == P4Com::listOk && !_menuNew.empty()) {
+      // Kessel bleibt haengen (liefert immer denselben Eintrag): abbrechen statt 4000x Muell
+      const MenuEntry& l = _menuNew.back();
+      bool same = l.type == m.type && l.parent == m.parent && l.child == m.child && l.address == m.address &&
+                  strncmp(l.title, m.description, sizeof(l.title) - 1) == 0;
+      _menuSame = same ? _menuSame + 1 : 0;
+      if (_menuSame >= 20) {
+        _menuNew.clear();
+        finishMenu(false, "Kessel liefert immer denselben Menüeintrag (Pause zu kurz?)");
+        return;
+      }
+    }
     if (r == P4Com::listOk) {
       MenuEntry e;
       e.type = m.type;
@@ -351,16 +370,22 @@ String KesselManager::menuChildrenJson(uint16_t parent) {
     o += "}";
   }
   o += "],\"items\":[";
-  bool first = true;
+  size_t hits = 0;
+  bool more = false;
   for (size_t i = 0; i < _menu.size(); i++) {
     const MenuEntry& e = _menu[i];
     bool hit = parent ? e.parent == parent : findGroup(e.parent) < 0;
     if (!hit) continue;
-    if (!first) o += ",";
-    first = false;
+    if (hits >= kMaxLevel) {  // Antwort klein halten (sonst reicht der Speicher nicht)
+      more = true;
+      break;
+    }
+    if (hits++) o += ",";
     appendMenuEntry(o, i);
   }
-  o += "]}";
+  o += "],\"more\":";
+  o += more ? "true" : "false";
+  o += "}";
   return o;
 }
 

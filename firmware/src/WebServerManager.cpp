@@ -426,7 +426,10 @@ void WebServerManager::begin() {
     _server.on(AsyncURIMatcher::exact(b + "/scan"), HTTP_POST, [this, apiKey](AsyncWebServerRequest* r) {
       if (apiKey ? !checkApiKey(r) : !checkAuth(r)) return;
       String reason;
-      bool ok = _kessel.requestMenuScan(reason);
+      uint16_t gap = 20;  // Ruhepause je Menue-Anfrage in ms (zum Ausprobieren: ?gap=)
+      if (r->hasParam("gap")) gap = (uint16_t)strtoul(r->getParam("gap")->value().c_str(), nullptr, 10);
+      else if (r->hasParam("gap", true)) gap = (uint16_t)strtoul(r->getParam("gap", true)->value().c_str(), nullptr, 10);
+      bool ok = _kessel.requestMenuScan(reason, gap);
       r->send(ok ? 200 : 409, "text/plain; charset=utf-8", reason);
     });
   };
