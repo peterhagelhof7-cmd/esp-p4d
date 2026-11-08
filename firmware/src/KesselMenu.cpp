@@ -355,10 +355,21 @@ String KesselManager::menuStatusJson() {
   return o;
 }
 
-// parent 0 = oberste Ebene (Eintraege, deren parent kein Untermenue ist)
+// parent 0 = Hauptmenue: die Ebene unter dem Wurzeleintrag (Typ 0x28, am S3200
+// child 1: Anlage, Heizen, Wasser, Solar, Puffer, Kessel, Hand). Ohne Wurzel-
+// eintrag alle Eintraege, deren parent kein Untermenue ist. Eintraege ohne
+// Platz im Baum (z. B. Menues nicht vorhandener Folgekessel) findet die Suche.
 String KesselManager::menuChildrenJson(uint16_t parent) {
   String st = menuStatusJson();
   std::lock_guard<std::mutex> lock(_mu);
+  if (parent == 0) {
+    for (const MenuEntry& e : _menu) {
+      if (e.type == 0x28 && e.child) {  // mstMenuRoot
+        parent = e.child;
+        break;
+      }
+    }
+  }
   String o;
   o.reserve(4096);
   o += "{\"status\":";

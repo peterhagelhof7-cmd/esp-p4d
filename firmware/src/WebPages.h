@@ -167,7 +167,7 @@ function status(s){busy=s.phase!='idle';$('scan').disabled=busy||!s.connected;
  $('csv').disabled=!s.count}
 async function load(){if($('q').value.trim())return find();try{const r=await (await fetch('/api/menu?parent='+parent,{cache:'no-store'})).json();
  status(r.status);lastCount=r.status.count;
- $('crumb').innerHTML='<a href="#" data-c="0">Men&uuml;</a>'+r.path.map(p=>' &rsaquo; <a href="#" data-c="'+p.c+'">'+esc(p.n)+'</a>').join('');
+ $('crumb').innerHTML='<a href="#" data-c="0">Men&uuml;</a>'+r.path.filter(p=>p.n).map(p=>' &rsaquo; <a href="#" data-c="'+p.c+'">'+esc(p.n)+'</a>').join('');
  $('rows').innerHTML=r.items.map(row).join('');
  $('info').textContent=r.status.count?r.items.length+' Einträge auf dieser Ebene':'';}catch(e){}}
 async function find(){try{const q=$('q').value.trim();const r=await (await fetch('/api/menu/find?q='+encodeURIComponent(q),{cache:'no-store'})).json();
