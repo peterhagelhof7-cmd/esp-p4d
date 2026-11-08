@@ -93,7 +93,7 @@ class KesselManager {
 
   unsigned long _lastCheckMs = 0;
 
-  // Kesselmenue: Eintraege im PSRAM (bis ~3000 x 72 B)
+  // Kesselmenue: Eintraege im PSRAM (bis 4000 x 70 B)
   template <class T>
   struct PsAlloc {
     using value_type = T;

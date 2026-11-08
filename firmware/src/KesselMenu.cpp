@@ -10,7 +10,7 @@
 #include "Log.h"
 
 namespace {
-constexpr size_t kMaxMenu = 3000;          // Schutz gegen endlose Listen
+constexpr size_t kMaxMenu = 4000;          // Schutz gegen endlose Listen
 constexpr uint8_t kMaxMenuRestarts = 3;    // COM1-Fehler im Baum -> von vorn
 constexpr size_t kMaxFind = 150;
 }  // namespace
@@ -141,7 +141,7 @@ void KesselManager::stepMenu() {
       if (_menuNew.size() >= kMaxMenu) {
         _menuPhase = menuParams;
         _menuNext = 0;
-        _menuNote = "Menü nach 3000 Einträgen abgeschnitten";
+        _menuNote = "Menü nach 4000 Einträgen abgeschnitten";
       }
     }
     return;

@@ -145,7 +145,7 @@ load();setInterval(load,5000);
 
 static const char kMenuPage[] PROGMEM = P4_HEAD("Kesselmen&uuml;", NAV_M) R"HTML(
 <div class="card"><h2>Kesselmen&uuml; (nur lesen)</h2>
-<p class="hint">Der Men&uuml;baum der Heizung mit allen Einstellungen, Ein- und Ausg&auml;ngen &ndash; so wie am Kessel-Display. ESP-P4d <b>liest nur</b>; &auml;ndern geht weiterhin nur am Kessel. Das Einlesen dauert einige Minuten, die Werte f&uuml;r home-central laufen dabei weiter (etwas langsamer). Das Ergebnis bleibt bis zum n&auml;chsten Neustart.</p>
+<p class="hint">Der Men&uuml;baum der Heizung mit allen Einstellungen, Ein- und Ausg&auml;ngen &ndash; so wie am Kessel-Display. ESP-P4d <b>liest nur</b>; &auml;ndern geht weiterhin nur am Kessel. Den Men&uuml;baum liest das Ger&auml;t am St&uuml;ck (etwa eine halbe Minute ohne neue Werte, sonst setzt der Kessel die Liste zur&uuml;ck), danach die Einstellungen im Wechsel mit den Werten. Das Ergebnis bleibt bis zum n&auml;chsten Neustart.</p>
 <p id="st" class="hint">&hellip;</p>
 <button id="scan">Men&uuml; einlesen</button> <button class="sec" id="csv">CSV herunterladen</button><p class="hint" id="msg"></p></div>
 <div class="card"><input id="q" placeholder="Suchen, z. B. Solar, Kollektor, F&uuml;hler oder 0x0098">

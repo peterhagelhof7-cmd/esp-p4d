@@ -75,6 +75,17 @@ void KesselManager::loop() {
     stepCatalog();
     return;
   }
+  // Listen (First/Next) am Stueck lesen: jede andere Abfrage dazwischen setzt
+  // den Listenzeiger des Kessels zurueck (am S3200 gesehen: Next liefert dann
+  // wieder den ersten Menueeintrag). Deshalb vor der Zustandsabfrage.
+  if (_menuPhase == menuItems) {
+    stepMenu();
+    return;
+  }
+  if (_errorsLoading) {
+    stepErrors();
+    return;
+  }
   if (!_stateMs || now - _stateMs >= kStateEveryMs) {
     _stateMs = now;
     uint8_t mode, state;
@@ -101,10 +112,14 @@ void KesselManager::loop() {
     stepErrors();
     return;
   }
-  // Kesselmenue (auf Anforderung): abwechselnd mit den Werten, damit
+  // Kesselmenue (auf Anforderung): der Baum am Stueck (siehe oben), danach die
+  // Einstellungen einzeln per Adresse abwechselnd mit den Werten, damit
   // home-central waehrenddessen weiter aktuelle Werte bekommt
-  if (_menuRequested && _menuPhase == menuIdle) startMenuScan();
-  if (_menuPhase != menuIdle) {
+  if (_menuRequested && _menuPhase == menuIdle) {
+    startMenuScan();
+    return;
+  }
+  if (_menuPhase == menuParams) {
     _menuTurn = !_menuTurn;
     if (_menuTurn || _values.empty()) {
       stepMenu();
