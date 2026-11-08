@@ -11,7 +11,7 @@
 
 namespace {
 constexpr size_t kMaxMenu = 4000;          // Schutz gegen endlose Listen
-constexpr uint8_t kMaxMenuRestarts = 3;    // COM1-Fehler im Baum -> von vorn
+constexpr uint8_t kMaxMenuRestarts = 10;   // seltener COM1-Fehler im Baum -> von vorn
 constexpr size_t kMaxFind = 150;
 constexpr size_t kMaxLevel = 400;          // Eintraege je Ebene in einer Antwort
 }  // namespace
@@ -28,7 +28,7 @@ bool KesselManager::requestMenuScan(String& reason, uint16_t gapMs, uint8_t spac
     return false;
   }
   _menuRequested = true;
-  reason = "Kesselmenü wird gelesen (dauert einige Minuten, die Werte laufen weiter).";
+  reason = "Kesselmenü wird gelesen (Menübaum etwa 40 s am Stück, danach die Einstellungen).";
   return true;
 }
 
