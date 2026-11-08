@@ -11,6 +11,8 @@
 // Weboberflaeche (Benutzer admin fuer alles, was aendert oder Geheimes zeigt):
 //   GET  /                  Status: Kessel, ausgewaehlte Werte, WLAN, Geraet
 //   GET  /values            alle Werte des Kessels, Auswahl fuer home-central
+//   GET  /menu              Kesselmenue mit Einstellungen (nur lesen)
+//   GET  /api/menu?parent=N, /api/menu/find?q=, /api/menu.csv; POST /api/menu/scan (admin)
 //   GET  /console           COM1-Mitschnitt live (admin)
 //   GET  /settings          WLAN, Name, Passwort, NTP, API-Schluessel, Backup,
 //                           Firmware-Update, Neustart (admin)
@@ -23,6 +25,8 @@
 //   GET  /api/v1/summary    Zustand + ausgewaehlte Werte (leer = alle)
 //   GET  /api/v1/values     alle Werte mit Faktor/Rohwert/Alter
 //   GET  /api/v1/status     Kessel-/Geraetestatus inkl. Fehlerpuffer
+//   GET  /api/v1/menu?parent=N, /api/v1/menu/find?q=, /api/v1/menu.csv,
+//   POST /api/v1/menu/scan  Kesselmenue wie oben (nur lesen)
 // Im Einrichtungs-Access-Point leitet jede fremde Adresse auf die Startseite
 // um (Captive-Portal), damit Handys die Seite von selbst oeffnen.
 class WebServerManager {

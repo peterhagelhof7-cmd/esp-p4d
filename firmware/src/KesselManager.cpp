@@ -41,6 +41,8 @@ void KesselManager::loop() {
   unsigned long now = millis();
 
   if (!_connected) {
+    if (_menuPhase != menuIdle) finishMenu(false, "Verbindung zur Heizung verloren");
+    _menuRequested = false;
     if (_lastCheckMs && now - _lastCheckMs < kCheckEveryMs) return;
     _lastCheckMs = now;
     if (!_p4.check()) {
@@ -98,6 +100,16 @@ void KesselManager::loop() {
     }
     stepErrors();
     return;
+  }
+  // Kesselmenue (auf Anforderung): abwechselnd mit den Werten, damit
+  // home-central waehrenddessen weiter aktuelle Werte bekommt
+  if (_menuRequested && _menuPhase == menuIdle) startMenuScan();
+  if (_menuPhase != menuIdle) {
+    _menuTurn = !_menuTurn;
+    if (_menuTurn || _values.empty()) {
+      stepMenu();
+      return;
+    }
   }
   stepValue();
 }

@@ -31,8 +31,18 @@ pre{white-space:pre-wrap;font-size:12px;background:#f3f5f8;padding:8px;border-ra
   "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">"                                            \
   "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>" TITLE "</title>"             \
   "<link rel=\"stylesheet\" href=\"/style.css\"></head><body><header><h1 id=\"name\">ESP-P4d</h1><nav>"           \
-  "<a href=\"/\"" ON##_S ">Status</a><a href=\"/values\"" ON##_V ">Werte</a><a href=\"/console\"" ON##_C \
+  "<a href=\"/\"" ON##_S ">Status</a><a href=\"/values\"" ON##_V ">Werte</a><a href=\"/menu\"" ON##_M      \
+  ">Kesselmen&uuml;</a><a href=\"/console\"" ON##_C                                                        \
   ">Konsole</a><a href=\"/settings\"" ON##_E ">Einstellungen</a></nav></header><main>"
+#define NAV_S_M ""
+#define NAV_V_M ""
+#define NAV_C_M ""
+#define NAV_E_M ""
+#define NAV_M_S ""
+#define NAV_M_V ""
+#define NAV_M_M " class=\"on\""
+#define NAV_M_C ""
+#define NAV_M_E ""
 #define NAV_S_S " class=\"on\""
 #define NAV_S_V ""
 #define NAV_S_C ""
@@ -133,11 +143,50 @@ $('none').onclick=()=>{sel.clear();draw()};
 load();setInterval(load,5000);
 </script></body></html>)HTML";
 
+static const char kMenuPage[] PROGMEM = P4_HEAD("Kesselmen&uuml;", NAV_M) R"HTML(
+<div class="card"><h2>Kesselmen&uuml; (nur lesen)</h2>
+<p class="hint">Der Men&uuml;baum der Heizung mit allen Einstellungen, Ein- und Ausg&auml;ngen &ndash; so wie am Kessel-Display. ESP-P4d <b>liest nur</b>; &auml;ndern geht weiterhin nur am Kessel. Das Einlesen dauert einige Minuten, die Werte f&uuml;r home-central laufen dabei weiter (etwas langsamer). Das Ergebnis bleibt bis zum n&auml;chsten Neustart.</p>
+<p id="st" class="hint">&hellip;</p>
+<button id="scan">Men&uuml; einlesen</button> <button class="sec" id="csv">CSV herunterladen</button><p class="hint" id="msg"></p></div>
+<div class="card"><input id="q" placeholder="Suchen, z. B. Solar, Kollektor, F&uuml;hler oder 0x0098">
+<p id="crumb" style="margin:10px 0 6px"></p>
+<table><thead><tr><th>Eintrag</th><th class="num">Wert</th><th class="mono">Adresse</th></tr></thead><tbody id="rows"></tbody></table>
+<p class="hint" id="info"></p></div>
+</main><script>)HTML" P4_JS_COMMON R"HTML(
+let parent=0,busy=false,lastCount=-1;
+const row=x=>{const grp=x.c>0,lim=x.min!=null?'<div class="hint">'+x.min+' &ndash; '+x.max+' &middot; Standard '+x.def+'</div>':'';
+ const val=x.na?'<span class="mute">nicht vorhanden</span>':esc(x.v)+(x.v&&x.u?' '+esc(x.u):'');
+ return '<tr><td>'+(grp?'<a href="#" data-c="'+x.c+'">&#9656; '+esc(x.n)+'</a>':esc(x.n))+
+  '<div class="hint">'+esc(x.path!=null?x.path:'')+(x.path?' &middot; ':'')+esc(x.tn)+'</div></td><td class="num">'+(grp?'':val+lim)+
+  '</td><td class="mono mute">'+(grp?'':x.a)+'</td></tr>'};
+function status(s){busy=s.phase!='idle';$('scan').disabled=busy||!s.connected;
+ $('st').innerHTML=s.phase=='items'?'Lese Men&uuml;baum &hellip; '+s.loading+' Eintr&auml;ge':
+  s.phase=='params'?'Lese Einstellungen &hellip; '+s.progress+' von '+s.loading:s.phase=='queued'?'Einlesen startet gleich &hellip;':
+  s.count?s.count+' Eintr&auml;ge, gelesen vor '+Math.round(s.ago/60)+' min (Dauer '+s.took+' s)'+(s.note?' &ndash; '+esc(s.note):''):
+  'Noch nicht eingelesen'+(s.note?' ('+esc(s.note)+')':'')+(s.connected?'.':' &ndash; die Heizung antwortet gerade nicht.');
+ $('csv').disabled=!s.count}
+async function load(){if($('q').value.trim())return find();try{const r=await (await fetch('/api/menu?parent='+parent,{cache:'no-store'})).json();
+ status(r.status);lastCount=r.status.count;
+ $('crumb').innerHTML='<a href="#" data-c="0">Men&uuml;</a>'+r.path.map(p=>' &rsaquo; <a href="#" data-c="'+p.c+'">'+esc(p.n)+'</a>').join('');
+ $('rows').innerHTML=r.items.map(row).join('');
+ $('info').textContent=r.status.count?r.items.length+' Einträge auf dieser Ebene':'';}catch(e){}}
+async function find(){try{const q=$('q').value.trim();const r=await (await fetch('/api/menu/find?q='+encodeURIComponent(q),{cache:'no-store'})).json();
+ $('crumb').innerHTML='Suche nach &bdquo;'+esc(q)+'&ldquo; &middot; <a href="#" data-c="'+parent+'">zur&uuml;ck</a>';
+ $('rows').innerHTML=r.items.map(row).join('');$('info').textContent=r.items.length+' Treffer'+(r.more?' (nur die ersten)':'');}catch(e){}}
+async function poll(){try{const r=await (await fetch('/api/menu?parent=-1',{cache:'no-store'})).json();status(r.status);
+ if(!busy&&r.status.count!=lastCount)load();}catch(e){}}
+document.addEventListener('click',e=>{const c=e.target.closest('a[data-c]');if(!c)return;e.preventDefault();parent=+c.dataset.c;$('q').value='';load()});
+let t;$('q').oninput=()=>{clearTimeout(t);t=setTimeout(load,300)};
+$('scan').onclick=()=>post('/api/menu/scan',{}).then(t=>{$('msg').textContent=t;poll()}).catch(e=>$('msg').textContent=e.message);
+$('csv').onclick=()=>location.href='/api/menu.csv';
+load();setInterval(poll,3000);
+</script></body></html>)HTML";
+
 static const char kConsolePage[] PROGMEM = P4_HEAD("Konsole", NAV_C) R"HTML(
 <div class="card"><h2>COM1-Kommunikation (live)</h2>
 <p class="hint"><span style="color:#2563eb">&rarr; gesendet</span> &middot; <span style="color:#1a7f37">&larr; empfangen</span> &middot; <span style="color:#b42318">&larr; ung&uuml;ltig/keine Antwort</span>. Rohbytes so wie auf der Leitung (mit Byte-Stuffing), l&auml;ngere Rahmen gek&uuml;rzt.</p>
 <label><input type="checkbox" id="pause"> Anhalten</label> <label><input type="checkbox" id="onlyerr"> nur Fehler</label>
-<label for="cmd">Kommando</label><select id="cmd"><option value="">alle</option><option>Check</option><option>GetState</option><option>GetValue</option><option>ValueListFirst</option><option>ValueListNext</option><option>ErrorFirst</option><option>ErrorNext</option><option>GetVersion</option></select>
+<label for="cmd">Kommando</label><select id="cmd"><option value="">alle</option><option>Check</option><option>GetState</option><option>GetValue</option><option>ValueListFirst</option><option>ValueListNext</option><option>ErrorFirst</option><option>ErrorNext</option><option>GetVersion</option><option>MenuListFirst</option><option>MenuListNext</option><option>GetParameter</option><option>GetDigOut</option><option>GetAnlOut</option><option>GetDigIn</option></select>
 <div id="con" class="mono"></div><button class="sec" id="clr">Anzeige leeren</button></div>
 <div class="card"><h2>Ereignisse</h2><pre id="log"></pre></div>
 </main><script>)HTML" P4_JS_COMMON R"HTML(

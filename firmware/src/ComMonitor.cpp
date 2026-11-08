@@ -33,6 +33,12 @@ const char* commandName(uint8_t c) {
     case 0x47: return "ErrorFirst";
     case 0x48: return "ErrorNext";
     case 0x51: return "GetState";
+    case 0x37: return "MenuListFirst";
+    case 0x38: return "MenuListNext";
+    case 0x55: return "GetParameter";
+    case 0x44: return "GetDigOut";
+    case 0x45: return "GetAnlOut";
+    case 0x46: return "GetDigIn";
     default: return "?";
   }
 }

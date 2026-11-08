@@ -17,6 +17,8 @@ portiert – dem bewährten p4d-Daemon für Raspberry Pi & Co. Danke!
 
 - **Kessel lesen** (nur lesen, nichts schreiben): Betriebsart, Zustand, anstehende Störung,
   Fehlerspeicher, alle Werte aus dem Werte-Katalog des Kessels (typisch 150–250)
+- **Kesselmenü** (ab 0.4.0, nur lesen): Menübaum wie am Kessel-Display mit allen Einstellungen
+  (Wert, Bereich, Standard) und Ein-/Ausgängen – durchklicken, suchen, als CSV herunterladen
 - **Weboberfläche** (auch fürs Handy): Status, alle Werte mit Auswahl, COM1-Konsole mit
   Hex-Mitschnitt, Einstellungen
 - **WLAN-Einrichtung** über ein eigenes Einrichtungs-WLAN, feste IP mit Belegt-Prüfung, mDNS
@@ -58,6 +60,8 @@ Header `X-API-Key: <Schlüssel aus den Einstellungen>`:
 | `GET /api/v1/summary` | Zustand, Störung, ausgewählte Werte |
 | `GET /api/v1/values` | alle Werte mit Rohwert, Faktor, Alter |
 | `GET /api/v1/status` | Gerät, WLAN, Vitalwerte, Kessel-Statistik, Fehlerspeicher |
+| `GET /api/v1/menu?parent=N`, `/api/v1/menu/find?q=`, `/api/v1/menu.csv` | Kesselmenü (nach dem Einlesen) |
+| `POST /api/v1/menu/scan` | Kesselmenü einlesen (nur lesen, dauert einige Minuten) |
 
 ```json
 {"ts":1760900000,"name":"ESP-P4d","online":true,"mode":"Winterbetrieb","state":"Heizen",

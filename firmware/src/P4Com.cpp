@@ -260,3 +260,58 @@ P4Com::ListResult P4Com::getError(bool first, ErrorInfo& e) {
   latin1ToUtf8(resp + 11, len - 12, e.text, sizeof(e.text));
   return listOk;
 }
+
+// p4io.c getMenuItem: more(1); bei more: type(1) unknown1(1) parent(2) child(2)
+// 18 unbekannte Bytes, address(2) unknown2(2) description(n) tb(1) crc(1).
+// Weniger als 30 Bytes nach "more" = leerer Eintrag (wrnSkip).
+P4Com::ListResult P4Com::getMenuItem(bool first, MenuItem& m) {
+  uint8_t resp[264];
+  int len;
+  if (!transact(first ? cmdGetMenuListFirst : cmdGetMenuListNext, nullptr, 0, resp, sizeof(resp), len))
+    return listFail;
+  if (len < 2) return listFail;
+  if (!resp[0]) return listEnd;
+  if (len - 1 < 30) return listSkip;
+  m.type = resp[1];
+  m.parent = (resp[3] << 8) | resp[4];
+  m.child = (resp[5] << 8) | resp[6];
+  m.address = (resp[25] << 8) | resp[26];
+  latin1ToUtf8(resp + 29, len - 31, m.description, sizeof(m.description));
+  return listOk;
+}
+
+// p4io.c getParameter: Anfrage = address(2). Antwort: ub1(1) address(2) unit(1)
+// digits(1) ub2(1) factor(1) value(2) min(2) max(2) def(2) uw1(2) ub3(1) crc(1).
+// Unter 4 Bytes: Adresse unbekannt (p4d: errWrongAddress).
+P4Com::ParResult P4Com::getParameter(uint16_t address, Parameter& p) {
+  uint8_t payload[2] = { (uint8_t)(address >> 8), (uint8_t)(address & 0xFF) };
+  uint8_t resp[264];
+  int len;
+  if (!transact(cmdGetParameter, payload, 2, resp, sizeof(resp), len)) return parFail;
+  if (len < 4) return parNone;
+  if (len < 19) return parFail;
+  p.address = (resp[1] << 8) | resp[2];
+  latin1ToUtf8(resp + 3, 1, p.unit, sizeof(p.unit));
+  if (strcmp(p.unit, "\xC2\xB0") == 0) strlcpy(p.unit, "\xC2\xB0" "C", sizeof(p.unit));
+  p.digits = resp[4];
+  p.factor = resp[6] ? resp[6] : 1;
+  p.value = (int16_t)((resp[7] << 8) | resp[8]);
+  p.min = (int16_t)((resp[9] << 8) | resp[10]);
+  p.max = (int16_t)((resp[11] << 8) | resp[12]);
+  p.def = (int16_t)((resp[13] << 8) | resp[14]);
+  return parOk;
+}
+
+// p4io.c getDigitalOut/getAnalogOut/getDigitalIn: Anfrage = address(2),
+// Antwort mode(1) state(1) crc(1).
+bool P4Com::getIo(uint8_t command, uint16_t address, uint8_t& mode, uint8_t& state) {
+  if (command != cmdGetDigOut && command != cmdGetAnlOut && command != cmdGetDigIn) return false;
+  uint8_t payload[2] = { (uint8_t)(address >> 8), (uint8_t)(address & 0xFF) };
+  uint8_t resp[264];
+  int len;
+  if (!transact(command, payload, 2, resp, sizeof(resp), len)) return false;
+  if (len < 3) return false;
+  mode = resp[0];
+  state = resp[1];
+  return true;
+}

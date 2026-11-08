@@ -247,6 +247,7 @@ void WebServerManager::begin() {
   };
   page("/", kStatusPage, false);
   page("/values", kValuesPage, false);
+  page("/menu", kMenuPage, false);
   page("/console", kConsolePage, true);
   page("/settings", kSettingsPage, true);
   _server.on(AsyncURIMatcher::exact("/style.css"), HTTP_GET,
@@ -402,6 +403,35 @@ void WebServerManager::begin() {
     if (!checkApiKey(r)) return;
     handleStatus(r);
   });
+
+  // Kesselmenue (nur lesen). Lesen ohne Login wie /api/values, Einlesen
+  // starten mit admin bzw. API-Schluessel. v1-Varianten fuer home-central.
+  auto menuRoutes = [this](const char* base, bool apiKey) {
+    String b = base;
+    _server.on(AsyncURIMatcher::exact(b), HTTP_GET, [this, apiKey](AsyncWebServerRequest* r) {
+      if (apiKey && !checkApiKey(r)) return;
+      uint16_t parent = r->hasParam("parent") ? (uint16_t)strtoul(r->getParam("parent")->value().c_str(), nullptr, 10) : 0;
+      r->send(200, "application/json", _kessel.menuChildrenJson(parent));
+    });
+    _server.on(AsyncURIMatcher::exact(b + "/find"), HTTP_GET, [this, apiKey](AsyncWebServerRequest* r) {
+      if (apiKey && !checkApiKey(r)) return;
+      r->send(200, "application/json", _kessel.menuFindJson(r->hasParam("q") ? r->getParam("q")->value() : String()));
+    });
+    _server.on(AsyncURIMatcher::exact(b + ".csv"), HTTP_GET, [this, apiKey](AsyncWebServerRequest* r) {
+      if (apiKey && !checkApiKey(r)) return;
+      AsyncWebServerResponse* res = r->beginResponse(200, "text/csv; charset=utf-8", _kessel.menuCsv());
+      res->addHeader("Content-Disposition", "attachment; filename=\"" + _net.hostname() + "-kesselmenue.csv\"");
+      r->send(res);
+    });
+    _server.on(AsyncURIMatcher::exact(b + "/scan"), HTTP_POST, [this, apiKey](AsyncWebServerRequest* r) {
+      if (apiKey ? !checkApiKey(r) : !checkAuth(r)) return;
+      String reason;
+      bool ok = _kessel.requestMenuScan(reason);
+      r->send(ok ? 200 : 409, "text/plain; charset=utf-8", reason);
+    });
+  };
+  menuRoutes("/api/menu", false);
+  menuRoutes("/api/v1/menu", true);
 
   _server.onNotFound([this](AsyncWebServerRequest* r) { handleNotFound(r); });
   _server.begin();

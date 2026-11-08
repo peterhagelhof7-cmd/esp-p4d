@@ -22,8 +22,9 @@ Inhalt
 
 ## 1. Was das Gerät kann – und was nicht
 
-- **Nur lesen.** Das Gerät fragt Zustand, Werte und Fehlerspeicher ab. Es ändert **keine**
-  Parameter am Kessel.
+- **Nur lesen.** Das Gerät fragt Zustand, Werte, Fehlerspeicher und (auf Knopfdruck) das Kesselmenü
+  ab. Es ändert **keine** Parameter am Kessel – die Schreib-Befehle des Protokolls (Einstellung, Zeiten,
+  Uhrzeit, Ausgänge, Handbetrieb) sind in der Firmware gar nicht vorhanden.
 - **Lambdatronic S3200 über COM1** (natives Service-Protokoll, 57600 Baud 8N1), wie es
   [linux-p4d](https://github.com/horchi/linux-p4d) verwendet. Erprobt an einem S3200 mit
   Kessel-Software 50.04.05.07. Ältere Regler (z. B. S3100) sprechen ein anderes Protokoll.
@@ -122,6 +123,7 @@ DHCP-Werten vorbelegt; DNS 1 leer = Router.
 |---|---|
 | **Status** `/` | Verbindung zum Kessel, Betriebsart, Zustand, anstehende Störung, ausgewählte Werte; WLAN (Signal, Access Point, Abbrüche); Gerät (Firmware, Uhrzeit, Laufzeit, letzter Neustart, Chip-Temperatur, Speicher, Dauer einer COM1-Runde) |
 | **Werte** `/values` | alle Werte des Kessels mit Filter; Haken = Auswahl für Startseite und API; „Leere Werte ausblenden“ blendet Werte mit 0 und fehlende Fühler aus (markierte bleiben sichtbar) |
+| **Kesselmenü** `/menu` | (ab 0.4.0) Menübaum der Heizung wie am Display: *Menü einlesen* holt alle Einträge (Befehle 0x37/0x38) und danach je Einstellung Wert, Bereich und Standard (0x55) bzw. den Zustand der Ein-/Ausgänge (0x44–0x46). Dauert einige Minuten, die Werte laufen währenddessen weiter (Runde etwa doppelt so lang). Durchklicken, Suche (Name oder Adresse), *CSV herunterladen*. Das Ergebnis bleibt bis zum Neustart. Messwerte im Menü zeigen den aktuellen Wert aus dem Werte-Katalog. „nicht vorhanden“ = der Kessel kennt die Adresse nicht |
 | **Konsole** `/console` | COM1-Verkehr live: jeder Rahmen gesendet/empfangen als Hex, fehlerhafte rot, filterbar nach Kommando; Ereignis-Log |
 | **Einstellungen** `/settings` | WLAN, IP-Adresse, Gerät (Name, Zeitserver, Passwort), API-Schlüssel, Werte-Katalog neu lesen, Einstellungs-Backup, Firmware-Update, Ereignis-Log, Neustart |
 
@@ -232,7 +234,20 @@ Dazu die **Vitalwerte** des Boards:
 
 Ein Abruf alle 15–60 s reicht; die Werte ändern sich ohnehin nur im Takt einer Runde.
 
-Ohne Schlüssel lesbar (für die eigene Oberfläche): `GET /api/status`, `GET /api/values`.
+### `GET /api/v1/menu?parent=N` (ab 0.4.0)
+
+Kesselmenü, eine Ebene: `status` (`phase` idle/queued/items/params, `count`, Fortschritt `loading`/`progress`,
+`ago`/`took` in s, `note`), `path` (Brotkrümel bis zur Wurzel) und `items` – je Eintrag Index `i`, Typ `t`/`tn`,
+Adresse `a`, `p` (parent), `c` (child, > 0 = Untermenü, mit `parent=c` öffnen), Titel `n`, Wert `v` und Einheit `u`
+(als Text, wie am Display), bei Zahl-Einstellungen zusätzlich `min`/`max`/`def` (unskaliert wie bei linux-p4d),
+`na:true` = Kessel kennt die Adresse nicht. Ohne `parent` (oder 0) kommt die oberste Ebene.
+
+`GET /api/v1/menu/find?q=Text` sucht im Titel (oder exakt nach `0x0098`), max. 150 Treffer mit `path`.
+`GET /api/v1/menu.csv` liefert alles als CSV (Semikolon, Dezimalkomma). `POST /api/v1/menu/scan` startet das
+Einlesen (409, wenn es schon läuft oder die Heizung nicht antwortet).
+
+Ohne Schlüssel lesbar (für die eigene Oberfläche): `GET /api/status`, `GET /api/values`, `GET /api/menu…`;
+*Menü einlesen* in der Oberfläche verlangt `admin`.
 
 ## 9. Anbindung an home-central
 
