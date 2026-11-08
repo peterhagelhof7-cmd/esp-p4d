@@ -172,7 +172,7 @@ Versionen – für ein Zurück gibt es den Haken „ältere Version erlauben“.
 erhalten. Per Kommandozeile:
 
 ```sh
-curl -u admin:<passwort> -F "file=@esp-p4d-0.3.0.bin" http://esp-p4d.local/update
+curl -u admin:<passwort> -F "file=@esp-p4d-0.4.7.bin" http://esp-p4d.local/update
 ```
 
 **Einstellungs-Backup:** *Einstellungen → Einstellungs-Backup* lädt eine JSON-Datei mit **allen**

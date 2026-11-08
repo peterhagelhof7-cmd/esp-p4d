@@ -1,5 +1,5 @@
 {
-    "version":  "0.3.0",
+    "version":  "0.4.7",
     "files":  {
                   "bootloader.bin":  {
                                          "offset":  "0x1000",
@@ -18,8 +18,8 @@
                                     },
                   "firmware.bin":  {
                                        "offset":  "0x10000",
-                                       "size":  965360,
-                                       "sha256":  "8d75f8c996dc0a292d88ec7bb7a55693f2a79a2f8fe27cf46b288091a71e04cd"
+                                       "size":  982944,
+                                       "sha256":  "4ab474ac10d4356e17ab6d7f66d3297ab3dfe52863ef8a2ffc9c8f52a43bdab8"
                                    }
               }
 }

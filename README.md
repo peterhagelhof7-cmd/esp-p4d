@@ -93,7 +93,7 @@ und legt das OTA-Image `dist/esp-p4d-<x.y.z>.bin` fürs Release ab.
 
 ## Status
 
-Version 0.3.0, im Dauerbetrieb an einem S3200 (Kessel-Software 50.04.05.07). Geplant: Historie
+Version 0.4.7, im Dauerbetrieb an einem S3200 (Kessel-Software 50.04.05.07), Kesselmenü dort vollständig gelesen. Geplant: Historie
 als CSV auf dem Gerät, MQTT.
 
 ## Lizenz
