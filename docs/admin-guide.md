@@ -14,7 +14,7 @@ Inhalt
 6. [Werte und Störungen verstehen](#6-werte-und-störungen-verstehen)
 7. [Updates und Einstellungs-Backup](#7-updates-und-einstellungs-backup)
 8. [API](#8-api)
-9. [Anbindung an home-central](#9-anbindung-an-home-central)
+9. [Anbindung an home-central und Zabbix](#9-anbindung-an-home-central-und-zabbix)
 10. [Fehlersuche](#10-fehlersuche)
 11. [Sicherheit](#11-sicherheit)
 
@@ -249,13 +249,64 @@ Einlesen (409, wenn es schon läuft oder die Heizung nicht antwortet).
 Ohne Schlüssel lesbar (für die eigene Oberfläche): `GET /api/status`, `GET /api/values`, `GET /api/menu…`;
 *Menü einlesen* in der Oberfläche verlangt `admin`.
 
-## 9. Anbindung an home-central
+## 9. Anbindung an home-central und Zabbix
+
+### home-central
 
 [home-central](https://github.com/peterhagelhof7-cmd/home-central) holt `summary`, `values` und
 `status` ab, zeichnet alle Werte auf, zeigt Diagramme, schickt Telegram-Meldungen (Störung,
 „Feuer aus“, Gerät nicht erreichbar, Probleme des Boards) und beantwortet Bot-Befehle. Dort unter
 *Einstellungen → Heizung (esp-p4d)* die Adresse (am besten die feste IP) und den API-Schlüssel
 eintragen.
+
+### Zabbix
+
+Die Vorlage [`zabbix/template_esp_p4d_by_http.yaml`](../zabbix/template_esp_p4d_by_http.yaml)
+(Exportformat Zabbix 8.0) überwacht Gerät und Kessel per HTTP-Agent. Sie liest nur `/api/status`
+und `/api/values`, braucht also **keinen API-Schlüssel** und kein Passwort. Zabbix fragt beide
+einmal pro Minute ab.
+
+**Einrichten:**
+
+1. *Datenerfassung → Vorlagen → Importieren*, Datei auswählen.
+2. Host anlegen, Schnittstelle *Agent* mit der festen IP des ESP-P4d (der Agent-Port wird nicht
+   benutzt, Zabbix braucht nur die Adresse für `{HOST.CONN}`), Vorlage *ESP-P4d by HTTP* verknüpfen.
+3. Optional Grenzwerte als Host-Makros setzen (siehe unten).
+
+**Was sie liefert:**
+
+- **Kesselwerte:** automatisch alle Werte, die in der Weboberfläche unter *Werte* ausgewählt sind
+  (`sel`), dazu die Adressen aus `{$P4D.EXTRA.KEYS}`. Neu ausgewählte Werte legt Zabbix selbst an;
+  abgewählte verschwinden nach 7 Tagen. Schlüssel ist die Kesseladresse, z. B. `p4d.value[0x0076]`.
+- **Kessel:** Betriebsart, Zustand, anstehende Störung (Text), Kessel-Software, verbunden über COM1,
+  Fehlerquote je Werte-Runde.
+- **Gerät:** Firmware, Laufzeit, WLAN-Signal und -Abbrüche, Chiptemperatur, freier Speicher und
+  Tiefststand, Neustart-Grund, Neustart nach Fehler, Sekunden seit dem Zeitabgleich,
+  Standardpasswort aktiv.
+
+**Alarme:**
+
+| Meldung | Schwere |
+|---|---|
+| ESP-P4d nicht erreichbar (10 min) | Hoch |
+| Kessel: Störung (mit Text aus dem Fehlerspeicher) | Hoch |
+| Kessel antwortet nicht auf COM1 (5 min) | Hoch |
+| Kesselwert unter Grenze (nur wenn `{$P4D.VALUE.MIN:"<Adresse>"}` gesetzt) | Durchschnitt |
+| Neustart nach Absturz/Watchdog/Spannungseinbruch | Durchschnitt |
+| Fehlerquote COM1 hoch, WLAN schwach, Uhrzeit nicht abgeglichen, Standardpasswort aktiv | Warnung |
+| Neustart, Firmware geändert | Info |
+
+**Makros:**
+
+| Makro | Vorgabe | Bedeutung |
+|---|---|---|
+| `{$P4D.EXTRA.KEYS}` | `^0x00E1$` | Regex auf Kesseladressen, zusätzlich zur Auswahl (0x00E1 = Pufferladezustand) |
+| `{$P4D.VALUE.MIN:"<Adresse>"}` | – | Untergrenze für einen Wert, z. B. `{$P4D.VALUE.MIN:"0x0076"}` = `35` → Alarm, wenn Puffer oben 10 min unter 35 °C |
+| `{$P4D.COM.FAIL.MAX}` | `20` | Fehlerquote COM1 je Runde in % (15 min darüber) |
+| `{$P4D.WIFI.MIN}` | `-85` | WLAN-Signal in dBm (30 min darunter) |
+| `{$P4D.NTP.MAX}` | `86400` | Sekunden ohne Zeitabgleich |
+
+Die Kesseladressen stehen in der Weboberfläche unter *Werte* bzw. in `/api/values` (Feld `k`).
 
 ## 10. Fehlersuche
 

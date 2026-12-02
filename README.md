@@ -90,6 +90,7 @@ und legt das OTA-Image `dist/esp-p4d-<x.y.z>.bin` fürs Release ab.
 | [docs/protokoll.md](docs/protokoll.md) | COM1-Protokoll (Rahmen, Byte-Stuffing, CRC, Kommandos) mit Quellenangaben aus linux-p4d |
 | [docs/machbarkeitsanalyse.md](docs/machbarkeitsanalyse.md) | Entwurfsentscheidungen (Port, Hardware, Flash-Verschleiß, Lizenz) |
 | [docs/verdrahtung.pdf](docs/verdrahtung.pdf) | Anschluss-Tabelle und Blockbild |
+| [zabbix/template_esp_p4d_by_http.yaml](zabbix/template_esp_p4d_by_http.yaml) | Zabbix-Vorlage (ab 8.0, ohne API-Schlüssel), Beschreibung im Admin-Guide §9 |
 
 ## Status
 

@@ -1,0 +1,368 @@
+zabbix_export:
+  version: '8.0'
+  template_groups:
+    - uuid: 7df96b18c230490a9a0a9e2307226338
+      name: Templates
+  templates:
+    - uuid: 37ebdbdd8302446d8edb98d2a080b325
+      template: 'ESP-P4d by HTTP'
+      name: 'ESP-P4d by HTTP'
+      description: 'ESP-P4d (Fröling P4 über COM1). Liest /api/status und /api/values ohne Schlüssel (nur lesen). Kesselwerte = Auswahl im ESP-P4d (sel) plus {$P4D.EXTRA.KEYS}.'
+      groups:
+        - name: Templates
+      items:
+        - uuid: 4782dca8416544aaae4125ad0d08b115
+          name: 'ESP-P4d: Neustart nach Fehler'
+          type: DEPENDENT
+          key: p4d.abnormal_reset
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.device.vital.abnormalReset
+            - type: BOOL_TO_DECIMAL
+          master_item:
+            key: p4d.status
+        - uuid: 617664e3cb7f4cfcba1990c09a5186cb
+          name: 'ESP-P4d: Chiptemperatur'
+          type: DEPENDENT
+          key: p4d.chip_temp
+          value_type: FLOAT
+          units: °C
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.device.vital.chipTemp
+          master_item:
+            key: p4d.status
+        - uuid: 53ec4c6181334db1a9495ff71abc3bde
+          name: 'ESP-P4d: Standardpasswort aktiv'
+          type: DEPENDENT
+          key: p4d.default_pw
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.device.defaultPassword
+            - type: BOOL_TO_DECIMAL
+          master_item:
+            key: p4d.status
+          triggers:
+            - uuid: 5e7f1d78445b411db68ad6eb00603fe9
+              expression: 'last(/ESP-P4d by HTTP/p4d.default_pw)=1'
+              name: 'ESP-P4d: Standardpasswort aktiv'
+              priority: WARNING
+              description: 'Einstellungs-Passwort ist noch admin – unter Einstellungen ändern.'
+        - uuid: c92eeb92140f4b79a8e38d0862398f47
+          name: 'ESP-P4d: Firmware'
+          type: DEPENDENT
+          key: p4d.fw
+          history: 365d
+          value_type: CHAR
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.device.firmware
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1d
+          master_item:
+            key: p4d.status
+          triggers:
+            - uuid: 1301a2af10b149c4a36a4ec193900e6c
+              expression: 'change(/ESP-P4d by HTTP/p4d.fw)=1'
+              name: 'ESP-P4d: Firmware geändert ({ITEM.LASTVALUE})'
+              priority: INFO
+              manual_close: 'YES'
+        - uuid: 69ebced6ae424882bbeadcb25f786324
+          name: 'ESP-P4d: Speicher frei'
+          type: DEPENDENT
+          key: p4d.heap.free
+          units: B
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.device.vital.heapFree
+          master_item:
+            key: p4d.status
+        - uuid: c6a5f4c6d65c4e179de6b36312a76f98
+          name: 'ESP-P4d: Speicher Tiefststand'
+          type: DEPENDENT
+          key: p4d.heap.min
+          units: B
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.device.vital.heapMin
+          master_item:
+            key: p4d.status
+        - uuid: b87a4a95b13f4c04b3dcfbdbb72fd720
+          name: 'Kessel: Fehlerquote COM1 je Runde'
+          type: DEPENDENT
+          key: p4d.kessel.com_fail
+          value_type: FLOAT
+          units: '%'
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - 'var k=JSON.parse(value).kessel; return k.roundPolls ? 100*k.roundFailures/k.roundPolls : 0;'
+          master_item:
+            key: p4d.status
+          triggers:
+            - uuid: 3391a41425724cd8b2f210fe171563b7
+              expression: 'min(/ESP-P4d by HTTP/p4d.kessel.com_fail,15m)>{$P4D.COM.FAIL.MAX}'
+              name: 'Kessel: Fehlerquote COM1 hoch ({ITEM.LASTVALUE})'
+              priority: WARNING
+        - uuid: 88f9cc8c1bff4140a7fe25b419a8b416
+          name: 'Kessel: verbunden (COM1)'
+          type: DEPENDENT
+          key: p4d.kessel.connected
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.kessel.connected
+            - type: BOOL_TO_DECIMAL
+          master_item:
+            key: p4d.status
+          triggers:
+            - uuid: 7940a4daab4247e0b80d0b1b512789d1
+              expression: 'max(/ESP-P4d by HTTP/p4d.kessel.connected,5m)=0'
+              name: 'Kessel antwortet nicht auf COM1'
+              priority: HIGH
+              description: 'Kessel aus oder Kabel/Adapter am S2 Mini.'
+        - uuid: d0cf579e77124a6ba42b42e9ce00bb3e
+          name: 'Kessel: anstehende Störung'
+          type: DEPENDENT
+          key: p4d.kessel.error
+          history: 365d
+          value_type: CHAR
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - 'var o=JSON.parse(value).kessel.active; return o ? (o.nr+'': ''+o.text+'' (''+o.time+'')'') : ''keine'';'
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1h
+          master_item:
+            key: p4d.status
+          triggers:
+            - uuid: 83615dcad60a421592f94daf4eb2b65a
+              expression: 'last(/ESP-P4d by HTTP/p4d.kessel.error)<>"keine"'
+              name: 'Kessel: Störung {ITEM.LASTVALUE}'
+              priority: HIGH
+              description: 'Anstehende Störung laut Fehlerspeicher des Kessels.'
+        - uuid: 6296b98e5ed24e2493b2e8b38686003d
+          name: 'Kessel: Betriebsart'
+          type: DEPENDENT
+          key: p4d.kessel.mode
+          history: 365d
+          value_type: CHAR
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.kessel.mode
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1h
+          master_item:
+            key: p4d.status
+        - uuid: a4f5e1aee11d41a1a764b900285eaad4
+          name: 'Kessel: Zustand'
+          type: DEPENDENT
+          key: p4d.kessel.state
+          history: 365d
+          value_type: CHAR
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.kessel.state
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1h
+          master_item:
+            key: p4d.status
+        - uuid: 8f3ab1e9d9ee4a43ad8d0716490b47fb
+          name: 'Kessel: Software'
+          type: DEPENDENT
+          key: p4d.kessel.version
+          history: 365d
+          value_type: CHAR
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.kessel.version
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1d
+          master_item:
+            key: p4d.status
+        - uuid: 5fbfb132910947ce8a896c8c7838e05c
+          name: 'ESP-P4d: Zeitabgleich vor'
+          type: DEPENDENT
+          key: p4d.ntp_ago
+          units: s
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - 'var a=JSON.parse(value).device.vital.ntpSyncAgo; return a===null?999999:a;'
+          master_item:
+            key: p4d.status
+          triggers:
+            - uuid: 637b229a66ba4c9aab14387aca729446
+              expression: 'last(/ESP-P4d by HTTP/p4d.ntp_ago)>{$P4D.NTP.MAX}'
+              name: 'ESP-P4d: Uhrzeit nicht abgeglichen'
+              priority: WARNING
+              description: 'Zeitserver (home-central NTP) erreichbar?'
+        - uuid: 1a89ed4686514aa486e1f0e85f090db1
+          name: 'ESP-P4d: Neustart-Grund'
+          type: DEPENDENT
+          key: p4d.reset_reason
+          history: 90d
+          value_type: CHAR
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.device.vital.resetReason
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1d
+          master_item:
+            key: p4d.status
+        - uuid: 5c75f4dd21cc4cb6bae96de1b0a2cc48
+          name: 'ESP-P4d: Status (roh)'
+          type: HTTP_AGENT
+          key: p4d.status
+          history: '0'
+          value_type: TEXT
+          timeout: 15s
+          url: 'http://{HOST.CONN}/api/status'
+          triggers:
+            - uuid: 14cafd5d44324e488c6704acd3af7b32
+              expression: 'nodata(/ESP-P4d by HTTP/p4d.status,10m)=1'
+              name: 'ESP-P4d nicht erreichbar'
+              priority: HIGH
+              description: 'Kein Status seit 10 min (WLAN .79.4, Strom?).'
+        - uuid: 1cca34eb4e6b4450a525d94703b2419d
+          name: 'ESP-P4d: Laufzeit'
+          type: DEPENDENT
+          key: p4d.uptime
+          units: uptime
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.device.uptime
+          master_item:
+            key: p4d.status
+          triggers:
+            - uuid: cdde480f8747410b992928d312083da1
+              expression: 'last(/ESP-P4d by HTTP/p4d.uptime)<600'
+              name: 'ESP-P4d: neu gestartet'
+              priority: INFO
+        - uuid: dbf657de009c4bad92f13328fa484371
+          name: 'ESP-P4d: Kesselwerte (roh)'
+          type: HTTP_AGENT
+          key: p4d.values
+          history: '0'
+          value_type: TEXT
+          timeout: 15s
+          url: 'http://{HOST.CONN}/api/values'
+        - uuid: aa735100e10f4b2995eae7859ec1defd
+          name: 'ESP-P4d: WLAN-Abbrüche'
+          type: DEPENDENT
+          key: p4d.wifi.reconnects
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.device.wlan.reconnects
+          master_item:
+            key: p4d.status
+        - uuid: 916d135dadd84dca8da6bff9d7010b9f
+          name: 'ESP-P4d: WLAN-Signal'
+          type: DEPENDENT
+          key: p4d.wifi.rssi
+          value_type: FLOAT
+          units: dBm
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.device.wlan.rssi
+          master_item:
+            key: p4d.status
+          triggers:
+            - uuid: 633fc96f51034cfa9dd9fe32e1b44e28
+              expression: 'max(/ESP-P4d by HTTP/p4d.wifi.rssi,30m)<{$P4D.WIFI.MIN}'
+              name: 'ESP-P4d: WLAN schwach ({ITEM.LASTVALUE})'
+              priority: WARNING
+      discovery_rules:
+        - uuid: 31f8e09640ea4bedba3e359f9217a5b8
+          name: Kesselwerte
+          type: DEPENDENT
+          key: p4d.values.discovery
+          filter:
+            evaltype: OR
+            conditions:
+              - macro: '{#K}'
+                value: '{$P4D.EXTRA.KEYS}'
+              - macro: '{#SEL}'
+                value: ^true$
+          description: 'Ausgewählte Werte im ESP-P4d (Werte-Auswahl) plus {$P4D.EXTRA.KEYS}.'
+          item_prototypes:
+            - uuid: d493955e909444f19444984b901b16a1
+              name: 'Kessel: {#NAME} ({#K})'
+              type: DEPENDENT
+              key: 'p4d.value[{#K}]'
+              value_type: FLOAT
+              units: '{#UNIT}'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.values[?(@.k==''{#K}'')].v.first()'
+                  error_handler: DISCARD_VALUE
+                - type: IN_RANGE
+                  parameters:
+                    - '-1000000000'
+                    - '1000000000'
+                  error_handler: DISCARD_VALUE
+              master_item:
+                key: p4d.values
+              trigger_prototypes:
+                - uuid: 99f3c40774ec4ac39d0eb95d2b27dfae
+                  expression: 'max(/ESP-P4d by HTTP/p4d.value[{#K}],10m)<{$P4D.VALUE.MIN:"{#K}"}'
+                  name: 'Kessel: {#NAME} unter {$P4D.VALUE.MIN:"{#K}"} {#UNIT} ({ITEM.LASTVALUE})'
+                  priority: AVERAGE
+                  description: 'Grenze je Wert per Makro mit Kontext, z. B. {$P4D.VALUE.MIN:"0x0076"} (Puffer oben).'
+          master_item:
+            key: p4d.values
+          lld_macro_paths:
+            - lld_macro: '{#K}'
+              path: $.k
+            - lld_macro: '{#NAME}'
+              path: $.n
+            - lld_macro: '{#SEL}'
+              path: $.sel
+            - lld_macro: '{#UNIT}'
+              path: $.u
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.values
+      macros:
+        - macro: '{$P4D.COM.FAIL.MAX}'
+          value: '20'
+          description: 'Fehlerquote COM1 je Runde in %'
+        - macro: '{$P4D.EXTRA.KEYS}'
+          value: ^0x00E1$
+          description: 'Regex auf Kesseladressen, zusätzlich zur Auswahl (0x00E1 = Pufferladezustand)'
+        - macro: '{$P4D.NTP.MAX}'
+          value: '86400'
+        - macro: '{$P4D.VALUE.MIN}'
+          value: '-999'
+          description: 'Untergrenze je Wert, mit Kontext setzen, z. B. {$P4D.VALUE.MIN:"0x0076"}'
+        - macro: '{$P4D.WIFI.MIN}'
+          value: '-85'
+          description: 'WLAN-Signal dBm (30 min darunter = Warnung)'
+  triggers:
+    - uuid: 090556fad36b44cdb7cd00701a1bcb8e
+      expression: 'last(/ESP-P4d by HTTP/p4d.abnormal_reset)=1 and last(/ESP-P4d by HTTP/p4d.uptime)<3600'
+      name: 'ESP-P4d: Neustart nach Absturz/Watchdog'
+      priority: AVERAGE
+      description: 'Grund siehe Item Neustart-Grund (panic, wdt, brownout).'
+      manual_close: 'YES'
