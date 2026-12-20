@@ -15,12 +15,55 @@ constexpr unsigned long kApAfterMs = 5UL * 60UL * 1000UL;  // so lange ohne Verb
 constexpr unsigned long kRetryEveryMs = 60000;    // erneuter Verbindungsversuch bei aktivem AP
 constexpr unsigned long kApOffAfterMs = 30000;    // so lange stabil verbunden -> Access-Point aus
 
+// Roaming: nur bei schwachem Signal suchen, nur deutlich besseren nehmen.
+constexpr unsigned long kRoamEveryMs = 15UL * 60UL * 1000UL;
+constexpr int kRoamBelowDbm = -75;
+constexpr int kRoamBetterDb = 10;
+constexpr unsigned long kRoamScanTimeoutMs = 20000;
+constexpr unsigned long kUnpinAfterMs = 30000;     // gezielter Access-Point weg -> wieder frei waehlen
+// Durchgang: Ping zum Router.
+constexpr unsigned long kGwEveryMs = 2UL * 60UL * 1000UL;
+constexpr uint8_t kGwFailsReconnect = 3;
+constexpr unsigned long kGwRestartAfterMs = 15UL * 60UL * 1000UL;
+constexpr unsigned long kNoWlanRestartMs = 60UL * 60UL * 1000UL;
+
 // Wemos S2 Mini: bei voller Sendeleistung (19,5 dBm) war der Access-Point fuer
 // andere Geraete unsichtbar (bekanntes Antennen-/Versorgungsproblem dieser
-// Mini-Boards); mit 8,5 dBm sofort sichtbar (-50 dBm am PC daneben). Gilt fuer
-// Access-Point und Client und muss nach jedem Moduswechsel neu gesetzt werden.
-void applyTxPower() { WiFi.setTxPower(WIFI_POWER_8_5dBm); }
+// Mini-Boards); mit 8,5 dBm sofort sichtbar (-50 dBm am PC daneben). Der
+// Access-Point bleibt deshalb immer bei 8,5 dBm; als Client gilt der Wert aus
+// den Einstellungen (Default ebenfalls 8,5 dBm). Muss nach jedem Moduswechsel
+// neu gesetzt werden.
+constexpr int kApTxPower = 34;
+
+// Router-Ping in einem eigenen kurzlebigen Task (net_check::ping blockiert ~1,5 s).
+enum : int { PING_IDLE = 0, PING_RUNNING, PING_OK, PING_FAIL };
+volatile int g_pingState = PING_IDLE;
+char g_pingHost[16];
+
+void pingTask(void*) {
+  uint32_t rtt = 0;
+  char ip[16], err[48];
+  bool ok = net_check::ping(g_pingHost, rtt, ip, sizeof(ip), err, sizeof(err));
+  g_pingState = ok ? PING_OK : PING_FAIL;
+  vTaskDelete(nullptr);
+}
+
+bool startPing(IPAddress host) {
+  if (g_pingState == PING_RUNNING) return false;
+  strlcpy(g_pingHost, host.toString().c_str(), sizeof(g_pingHost));
+  g_pingState = PING_RUNNING;
+  if (xTaskCreatePinnedToCore(pingTask, "gwping", 4096, nullptr, 1, nullptr, 0) != pdPASS) {
+    g_pingState = PING_IDLE;
+    return false;
+  }
+  return true;
+}
 }  // namespace
+
+void NetworkManager::applyTxPower() {
+  int q = _apActive ? kApTxPower : _config.getConfig().txPower;
+  WiFi.setTxPower((wifi_power_t)q);
+}
 
 const IPAddress NetworkManager::kApIp(192, 168, 4, 1);
 
@@ -46,6 +89,16 @@ void NetworkManager::begin() {
   WiFi.setHostname(_hostname.c_str());
   WiFi.setSleep(false);    // Erfahrung sensormeter-wlan: Modem-Sleep macht die Weboberflaeche traege/instabil
   WiFi.setAutoReconnect(true);
+  // Staerksten Access-Point des WLANs nehmen: alle Kanaele absuchen, nach Signal
+  // sortieren (Default war die schnelle Suche = erster gefundener Access-Point).
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+  WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
+  if (!_eventHooked) {
+    _eventHooked = true;
+    WiFi.onEvent([this](arduino_event_id_t, arduino_event_info_t info) {
+      _lastDiscReason = info.wifi_sta_disconnected.reason;
+    }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  }
 
   if (_config.getConfig().wlanSsid.length()) {
     startStation();
@@ -174,6 +227,7 @@ void NetworkManager::startStation() {
     if (c.staticIp()) setIpNote("Neue feste IP " + c.ipAddr + " wird nach der DHCP-Anmeldung geprueft");
   }
   WiFi.begin(c.wlanSsid.c_str(), c.wlanPsk.c_str());
+  _bssidPinned = false;
   _connectStartMs = _lastRetryMs = millis();
   Log::add("WLAN: verbinde mit \"%s\" ...", c.wlanSsid.c_str());
 }
@@ -183,6 +237,7 @@ void NetworkManager::startAp() {
   if (WiFi.getMode() == WIFI_STA) WiFi.mode(WIFI_AP_STA);
   bool ok = WiFi.softAP(_apSsid.c_str(), kApPsk);
   WiFi.softAPConfig(kApIp, kApIp, IPAddress(255, 255, 255, 0));
+  _apActive = true;  // vor applyTxPower(): Access-Point sendet mit 8,5 dBm
   applyTxPower();
   if (!ok) Log::add("Access-Point konnte nicht gestartet werden");
   _dns.setErrorReplyCode(DNSReplyCode::NoError);
@@ -199,9 +254,9 @@ void NetworkManager::stopAp() {
   _dns.stop();
   WiFi.softAPdisconnect(true);
   WiFi.mode(WIFI_STA);
+  _apActive = false;
   applyTxPower();
   WiFi.setAutoReconnect(true);
-  _apActive = false;
   Log::add("Access-Point aus (WLAN steht)");
 }
 
@@ -231,8 +286,10 @@ void NetworkManager::loop() {
     _connectedSinceMs = now;
     if (_everConnected) _reconnects++;
     _everConnected = true;
-    Log::add("WLAN verbunden: %s, IP %s, Signal %d dBm", WiFi.SSID().c_str(),
-             WiFi.localIP().toString().c_str(), WiFi.RSSI());
+    Log::add("WLAN verbunden: %s, IP %s, Signal %d dBm, AP %s Kanal %d", WiFi.SSID().c_str(),
+             WiFi.localIP().toString().c_str(), WiFi.RSSI(), WiFi.BSSIDstr().c_str(), (int)WiFi.channel());
+    if (_reconnects) Log::save("WLAN wieder verbunden");
+    if (g_pingState != PING_RUNNING) g_pingState = PING_IDLE;  // Ergebnis aus der Trennung verwerfen
     if (!_mdnsStarted && MDNS.begin(_hostname.c_str())) {
       MDNS.addService("http", "tcp", 80);
       _mdnsStarted = true;
@@ -240,23 +297,133 @@ void NetworkManager::loop() {
     }
   } else if (!connected && _wasConnected) {
     _connectStartMs = _lastRetryMs = now;
-    Log::add("WLAN-Verbindung verloren");
+    Log::add("WLAN-Verbindung verloren (Grund %d)", (int)_lastDiscReason);
   }
   _wasConnected = connected;
+
+  // Router 15 min ohne Durchgang (auch nach Neuverbinden) -> Neustart
+  if (_gwBadSinceMs && now - _gwBadSinceMs > kGwRestartAfterMs && !_hold && !_restartWhy) {
+    _restartWhy = "Router 15 min nicht erreichbar";
+  }
 
   if (connected) {
     ipCheckLoop(now);
     if (_apActive && now - _connectedSinceMs > kApOffAfterMs) stopAp();
+    if (!_hold && !_apActive && _ipPhase == IpPhase::NONE) {
+      gwLoop(now);
+      roamLoop(now);
+    }
     return;
   }
   if (!_config.getConfig().wlanSsid.length()) return;  // nur Access-Point, nichts zu verbinden
 
+  // Gezielt angesteuerter Access-Point antwortet nicht -> wieder den staerksten nehmen
+  if (_bssidPinned && now - _connectStartMs > kUnpinAfterMs) {
+    _bssidPinned = false;
+    Log::add("WLAN: gewaehlter Access-Point nicht erreichbar - verbinde mit dem staerksten");
+    WiFi.begin(_config.getConfig().wlanSsid.c_str(), _config.getConfig().wlanPsk.c_str());
+  }
+
   if (!_apActive && now - _connectStartMs > kApAfterMs) {
-    Log::add("WLAN seit %lu s nicht erreichbar - Access-Point dazu", kApAfterMs / 1000);
+    Log::add("WLAN seit %lu s nicht erreichbar (Grund %d) - Access-Point dazu", kApAfterMs / 1000,
+             (int)_lastDiscReason);
+    Log::save("WLAN 5 min weg");
     startAp();
+  }
+  if (now - _connectStartMs > kNoWlanRestartMs && !_hold && !_restartWhy &&
+      (!_apActive || WiFi.softAPgetStationNum() == 0)) {
+    _restartWhy = "60 min ohne WLAN";
   }
   if (_apActive && now - _lastRetryMs > kRetryEveryMs && WiFi.softAPgetStationNum() == 0) {
     _lastRetryMs = now;
     WiFi.begin(_config.getConfig().wlanSsid.c_str(), _config.getConfig().wlanPsk.c_str());
   }
+}
+
+void NetworkManager::reconnectNow(const char* why) {
+  Log::add("WLAN: %s - verbinde neu", why);
+  Log::save(why);
+  WiFi.disconnect();
+  WiFi.begin(_config.getConfig().wlanSsid.c_str(), _config.getConfig().wlanPsk.c_str());
+  _bssidPinned = false;
+}
+
+// Durchgang: Ping zum Router alle 2 min. Erst wenn er in diesem Lauf einmal
+// geantwortet hat, zaehlen Fehlschlaege (ein Router, der Ping verwirft, soll
+// keine Neuverbindungen ausloesen).
+void NetworkManager::gwLoop(unsigned long now) {
+  int st = g_pingState;
+  if (st == PING_OK || st == PING_FAIL) {
+    g_pingState = PING_IDLE;
+    if (st == PING_OK) {
+      if (_gwFails >= kGwFailsReconnect) Log::add("Router antwortet wieder");
+      _gwPingWorks = true;
+      _gwFails = 0;
+      _gwBadSinceMs = 0;
+    } else if (_gwPingWorks) {
+      _gwFails++;
+      if (!_gwBadSinceMs) _gwBadSinceMs = now ? now : 1;
+      Log::add("Router %s antwortet nicht auf Ping (%u. Mal)", g_pingHost, (unsigned)_gwFails);
+      if (_gwFails % kGwFailsReconnect == 0) {
+        _gwResets++;
+        reconnectNow("Router 3x ohne Antwort");
+      }
+    }
+    return;
+  }
+  if (st == PING_RUNNING) return;
+  // nach einem Fehlschlag schneller nachpruefen (30 s statt 2 min)
+  unsigned long every = _gwFails ? 30000UL : kGwEveryMs;
+  if (_lastGwCheckMs && now - _lastGwCheckMs < every) return;
+  if (startPing(WiFi.gatewayIP())) _lastGwCheckMs = now;
+}
+
+// Roaming: bei schwachem Signal alle 15 min nach einem deutlich besseren Access-
+// Point desselben WLANs suchen und ihn gezielt ansteuern.
+void NetworkManager::roamLoop(unsigned long now) {
+  if (_roamScan) {
+    int n = WiFi.scanComplete();
+    if (n == WIFI_SCAN_RUNNING) {
+      if (now - _roamScanStartMs > kRoamScanTimeoutMs) {
+        _roamScan = false;
+        WiFi.scanDelete();
+      }
+      return;
+    }
+    _roamScan = false;
+    if (n < 0) return;  // Ergebnis schon von der Weboberflaeche abgeholt o. Fehler
+    const String& ssid = _config.getConfig().wlanSsid;
+    int cur = WiFi.RSSI();
+    String curBssid = WiFi.BSSIDstr();
+    int best = -1;
+    for (int i = 0; i < n; i++) {
+      if (WiFi.SSID(i) != ssid || WiFi.BSSIDstr(i) == curBssid) continue;
+      if (best < 0 || WiFi.RSSI(i) > WiFi.RSSI(best)) best = i;
+    }
+    if (best >= 0 && WiFi.RSSI(best) >= cur + kRoamBetterDb) {
+      uint8_t bssid[6];
+      memcpy(bssid, WiFi.BSSID(best), 6);
+      int ch = WiFi.channel(best);
+      int rssi = WiFi.RSSI(best);
+      String to = WiFi.BSSIDstr(best);
+      WiFi.scanDelete();
+      _roams++;
+      Log::add("WLAN-Wechsel: %s (%d dBm) -> %s (%d dBm, Kanal %d)", curBssid.c_str(), cur, to.c_str(), rssi, ch);
+      Log::save("WLAN-Wechsel");
+      WiFi.begin(ssid.c_str(), _config.getConfig().wlanPsk.c_str(), ch, bssid);
+      _bssidPinned = true;
+      _connectStartMs = now;
+      return;
+    }
+    WiFi.scanDelete();
+    return;
+  }
+  if (_lastRoamCheckMs && now - _lastRoamCheckMs < kRoamEveryMs) return;
+  if (now - _connectedSinceMs < 60000) return;  // erst nach einer Minute stabiler Verbindung
+  _lastRoamCheckMs = now;
+  if (WiFi.RSSI() >= kRoamBelowDbm) return;
+  if (WiFi.scanComplete() != WIFI_SCAN_FAILED) return;  // andere Suche laeuft/Ergebnis liegt an
+  if (WiFi.scanNetworks(true, false, false, 300) == WIFI_SCAN_FAILED) return;
+  _roamScan = true;
+  _roamScanStartMs = now;
 }

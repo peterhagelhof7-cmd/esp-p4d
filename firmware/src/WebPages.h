@@ -81,7 +81,7 @@ static const char kStatusPage[] PROGMEM = P4_HEAD("ESP-P4d", NAV_S) R"HTML(
 <div class="card"><h2>WLAN</h2><table class="kv">
 <tr><td>Netz</td><td id="w_ssid">&ndash;</td></tr><tr><td>Adresse</td><td id="w_ip">&ndash;</td></tr>
 <tr><td>Signal</td><td id="w_rssi">&ndash;</td></tr><tr><td>Access Point</td><td id="w_ap">&ndash;</td></tr>
-<tr><td>Verbindungsabbr&uuml;che</td><td id="w_rec">&ndash;</td></tr><tr><td>Name im Netz</td><td id="w_host">&ndash;</td></tr></table></div>
+<tr><td>Verbindungsabbr&uuml;che</td><td id="w_rec">&ndash;</td></tr><tr><td>AP-Wechsel / Router-Pr&uuml;fung</td><td id="w_roam">&ndash;</td></tr><tr><td>Name im Netz</td><td id="w_host">&ndash;</td></tr></table></div>
 <div class="card"><h2>Ger&auml;t</h2><table class="kv">
 <tr><td>Firmware</td><td id="d_fw">&ndash;</td></tr><tr><td>Uhrzeit</td><td id="d_time">&ndash;</td></tr>
 <tr><td>Laufzeit</td><td id="d_up">&ndash;</td></tr><tr><td>Letzter Neustart</td><td id="d_rst">&ndash;</td></tr>
@@ -98,7 +98,8 @@ $('k_ver').textContent=k.version||'–';$('k_last').textContent=k.lastOkAgo<0?'n
 $('w_ssid').innerHTML=d.wlan.connected?esc(d.wlan.ssid):'<span class="bad">nicht verbunden</span>';
 $('w_ip').textContent=d.wlan.connected?d.wlan.ip+(d.wlan.static?' (fest)':' (DHCP)'):'–';$('w_rssi').textContent=d.wlan.connected?d.wlan.rssi+' dBm':'–';
 $('w_host').textContent='http://'+d.wlan.hostname+'.local';
-$('w_ap').textContent=d.wlan.bssid?d.wlan.bssid+' (Kanal '+d.wlan.channel+')':'–';$('w_rec').textContent=d.wlan.reconnects+' seit Start';
+$('w_ap').textContent=d.wlan.bssid?d.wlan.bssid+' (Kanal '+d.wlan.channel+')':'–';$('w_rec').textContent=d.wlan.reconnects+' seit Start'+(d.wlan.lastDisconnectReason?' (letzter Grund '+d.wlan.lastDisconnectReason+')':'');
+$('w_roam').textContent=(d.wlan.roams||0)+' Wechsel · Router '+(d.wlan.gwFails==null?'noch nicht geprüft':d.wlan.gwFails?d.wlan.gwFails+'× ohne Antwort':'antwortet')+((d.wlan.gwResets||0)?' · '+d.wlan.gwResets+'× neu verbunden':'')+' · Sendeleistung '+d.wlan.txPower+' dBm';
 const vt=d.vital||{},RST={poweron:'Strom an',ext:'Reset-Taste',sw:'Software/Update',panic:'Absturz',int_wdt:'Watchdog',task_wdt:'Watchdog',wdt:'Watchdog',brownout:'Spannungseinbruch'};
 $('d_fw').textContent=d.firmware;$('d_up').textContent=dur(d.uptime);
 $('d_rst').innerHTML=(vt.abnormalReset?'<span class="bad">':'<span>')+esc(RST[vt.resetReason]||vt.resetReason)+'</span> <span class="mute">(Start Nr. '+vt.boots+')</span>';
@@ -209,7 +210,11 @@ static const char kSettingsPage[] PROGMEM = P4_HEAD("Einstellungen", NAV_E) R"HT
 <button class="sec" id="scan">Netze suchen</button>
 <label for="ssid">Netzwerk (SSID)</label><input id="ssid" list="nets" autocomplete="off"><datalist id="nets"></datalist>
 <label for="psk">Passwort</label><input id="psk" type="password" autocomplete="new-password">
-<button id="wsave">Verbinden</button><p class="hint" id="wmsg"></p></div>
+<button id="wsave">Verbinden</button><p class="hint" id="wmsg"></p>
+<label for="txp">Sendeleistung im WLAN (das Einrichtungs-WLAN bleibt bei 8,5 dBm) &ndash; wirkt sofort</label>
+<select id="txp"><option value="34">8,5 dBm (Standard)</option><option value="44">11 dBm</option><option value="52">13 dBm</option><option value="60">15 dBm</option><option value="68">17 dBm</option><option value="74">18,5 dBm</option><option value="78">19,5 dBm</option></select>
+<button class="sec" id="txsave">Sendeleistung speichern</button><p class="hint" id="txmsg"></p>
+<p class="hint">Das Ger&auml;t verbindet sich mit dem st&auml;rksten Access-Point des WLANs, sucht bei schwachem Signal (unter &minus;75 dBm) alle 15 Minuten nach einem um mindestens 10 dB besseren und pr&uuml;ft alle 2 Minuten per Ping, ob der Router erreichbar ist (3&times; ohne Antwort: neu verbinden; 15 Minuten ohne Router oder 60 Minuten ohne WLAN: Neustart). Au&szlig;erdem startet es etwa alle 7 Tage nachts um 3:30 Uhr neu.</p></div>
 <div class="card"><h2>IP-Adresse</h2>
 <p class="hint" id="ipcur"></p>
 <label><input type="checkbox" id="ipfix"> feste IP-Adresse (sonst DHCP)</label>
@@ -243,11 +248,12 @@ static const char kSettingsPage[] PROGMEM = P4_HEAD("Einstellungen", NAV_E) R"HT
 <p class="hint">Nur .bin-Dateien von ESP-P4d mit gleicher oder neuerer Version werden angenommen. Die Einstellungen bleiben erhalten.</p>
 <input type="file" id="bin" accept=".bin"><label><input type="checkbox" id="down"> &auml;ltere Version erlauben</label>
 <button id="ota">Hochladen</button><p class="hint" id="omsg"></p></div>
-<div class="card"><h2>Ereignisse</h2><pre id="log"></pre><button class="sec" onclick="location.href='/log.txt'">log.txt herunterladen</button></div>
+<div class="card"><h2>Ereignisse</h2><pre id="log"></pre><button class="sec" onclick="location.href='/log.txt'">log.txt herunterladen</button> <button class="sec" onclick="location.href='/log-prev.txt'">Log vor dem letzten Neustart</button>
+<p class="hint">Das Log wird vor jedem geplanten Neustart und bei WLAN-St&ouml;rungen gesichert und ist nach dem n&auml;chsten Start (auch nach Strom aus) unter &bdquo;Log vor dem letzten Neustart&ldquo; abrufbar.</p></div>
 <div class="card"><button class="danger" id="reboot">Neu starten</button></div>
 </main><script>)HTML" P4_JS_COMMON R"HTML(
 let ipcfg={};
-fetch('/api/settings',{cache:'no-store'}).then(r=>r.json()).then(s=>{$('sname').value=s.systemName;$('ntp').value=s.ntpServer;$('ssid').value=s.wlanSsid||'';$('key').value=s.apiKey;$('name').textContent=s.systemName;
+fetch('/api/settings',{cache:'no-store'}).then(r=>r.json()).then(s=>{$('sname').value=s.systemName;$('ntp').value=s.ntpServer;$('ssid').value=s.wlanSsid||'';$('txp').value=String(s.txPower||34);$('key').value=s.apiKey;$('name').textContent=s.systemName;
  ipcfg=s.ip;const i=s.ip;$('ipcur').innerHTML='Aktuell: '+(i.curAddr?esc(i.curAddr)+' ('+(i.static?'fest':'DHCP')+')':'nicht im WLAN')+(i.note?'<br>'+esc(i.note):'')+(i.pending?'<br>Neue feste IP '+esc(i.addr)+' wird beim nächsten Start geprüft.':'');
  $('ipfix').checked=!!i.addr;ipFill(!!i.addr)});
 function ipFill(fix){$('ipf').hidden=!fix;const i=ipcfg;
@@ -276,6 +282,7 @@ $('scan').onclick=async()=>{$('scan').disabled=true;$('wmsg').textContent='suche
 $('wsave').onclick=()=>{if(!$('ssid').value){$('wmsg').textContent='Bitte ein Netzwerk angeben.';return}
  post('/api/wifi/connect',{ssid:$('ssid').value,psk:$('psk').value}).then(t=>$('wmsg').textContent=t).catch(e=>$('wmsg').textContent=e.message)};
 $('csave').onclick=()=>post('/api/config',{systemName:$('sname').value,ntpServer:$('ntp').value,newPassword:$('npw').value}).then(t=>$('cmsg').textContent=t).catch(e=>$('cmsg').textContent=e.message);
+$('txsave').onclick=()=>post('/api/config',{txPower:$('txp').value}).then(t=>$('txmsg').textContent='Gespeichert, gilt sofort.').catch(e=>$('txmsg').textContent=e.message);
 $('newkey').onclick=()=>{if(confirm('Neuen API-Schlüssel erzeugen? home-central muss danach den neuen bekommen.'))post('/api/apikey',{}).then(k=>{$('key').value=k;$('kmsg').textContent='Neuer Schlüssel aktiv.'})};
 $('rescan').onclick=()=>post('/api/rescan',{}).then(t=>$('rmsg').textContent=t);
 $('restore').onclick=async()=>{const f=$('bfile').files[0];if(!f){$('bmsg').textContent='Bitte eine Backup-Datei wählen.';return}

@@ -1,6 +1,8 @@
 #include "Log.h"
 
+#include <LittleFS.h>
 #include <stdarg.h>
+#include <time.h>
 
 namespace {
 constexpr int kLines = 60;
@@ -48,6 +50,48 @@ String text() {
     out += g_buf[(start + i) % kLines];
     out += '\n';
   }
+  return out;
+}
+
+namespace {
+constexpr const char* kSaveFile = "/log-save.txt";
+constexpr const char* kPrevFile = "/log-prev.txt";
+unsigned long g_lastSaveMs = 0;
+}  // namespace
+
+void save(const char* why, bool force) {
+  unsigned long now = millis();
+  if (!force && g_lastSaveMs && now - g_lastSaveMs < 10UL * 60UL * 1000UL) return;
+  g_lastSaveMs = now ? now : 1;
+  fs::File f = LittleFS.open(kSaveFile, "w");
+  if (!f) return;
+  char head[120];
+  unsigned long s = uptimeMs() / 1000;
+  time_t t = time(nullptr);
+  char when[24] = "Uhrzeit unbekannt";
+  if (t > 1700000000) {
+    struct tm lt;
+    localtime_r(&t, &lt);
+    strftime(when, sizeof(when), "%d.%m.%Y %H:%M:%S", &lt);
+  }
+  snprintf(head, sizeof(head), "--- gesichert %s nach %lu:%02lu:%02lu Laufzeit: %s ---\n", when, s / 3600,
+           (s / 60) % 60, s % 60, why);
+  f.print(head);
+  f.print(text());
+  f.close();
+}
+
+void rotateSaved() {
+  if (!LittleFS.exists(kSaveFile)) return;
+  LittleFS.remove(kPrevFile);
+  LittleFS.rename(kSaveFile, kPrevFile);
+}
+
+String previousText() {
+  fs::File f = LittleFS.open(kPrevFile, "r");
+  if (!f) return String("(keine Sicherung aus einem frueheren Lauf)\n");
+  String out = f.readString();
+  f.close();
   return out;
 }
 

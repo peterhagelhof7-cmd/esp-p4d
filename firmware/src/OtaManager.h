@@ -21,6 +21,8 @@ class OtaManager {
   bool markerFound() const { return _markerFound; }
   bool identityMatches() const { return _identityMatches; }
   bool versionAllowed() const { return _versionAllowed; }
+  // true waehrend eines Uploads (kein WLAN-Wechsel, kein geplanter Neustart)
+  bool uploading() const { return _watchdogDisabledForUpload; }
 
   // Handle des Haupt-Loop-Tasks (der in setup() per esp_task_wdt_add(NULL) beim
   // Task-Watchdog registriert wurde) - muss einmalig in setup() gesetzt werden,

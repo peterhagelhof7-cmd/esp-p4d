@@ -64,12 +64,21 @@ bool ConfigManager::parse(const String& json, DeviceConfig& cfg, String& error) 
     cfg.ipDns1 = wlan["dns1"] | cfg.ipDns1;
     cfg.ipDns2 = wlan["dns2"] | cfg.ipDns2;
     cfg.ipPendingCheck = wlan["ipCheck"] | cfg.ipPendingCheck;
+    int tx = wlan["txPower"] | cfg.txPower;
+    if (DeviceConfig::validTxPower(tx)) cfg.txPower = tx;
   }
   if (cfg.systemName.isEmpty() || cfg.settingsPassword.isEmpty()) {
     error = "Geraetename oder Passwort leer";
     return false;
   }
   return true;
+}
+
+bool DeviceConfig::validTxPower(int q) {
+  switch (q) {
+    case 34: case 44: case 52: case 60: case 68: case 74: case 76: case 78: return true;
+    default: return false;
+  }
 }
 
 bool ConfigManager::load() {
@@ -108,6 +117,7 @@ String ConfigManager::toJson() const {
   wlan["dns1"] = _config.ipDns1;
   wlan["dns2"] = _config.ipDns2;
   wlan["ipCheck"] = _config.ipPendingCheck;
+  wlan["txPower"] = _config.txPower;
   String out;
   serializeJsonPretty(doc, out);
   return out;

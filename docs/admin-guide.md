@@ -105,6 +105,24 @@ ein Build aus dem Repo entspricht dem Release.
 `esp-p4d-setup` von selbst dazu. Das Gerät versucht es jede Minute erneut, solange niemand am
 Einrichtungs-WLAN hängt, und schaltet es nach erfolgreicher Verbindung wieder ab.
 
+### WLAN-Stabilität (ab 0.4.8)
+
+- **Stärkster Access-Point:** Beim Verbinden sucht das Gerät alle Kanäle ab und nimmt den
+  Access-Point des WLANs mit dem besten Signal (vorher: den zuerst gefundenen).
+- **Wechsel im Betrieb:** Ist das Signal schwächer als −75 dBm, sucht es alle 15 Minuten nach einem
+  Access-Point desselben WLANs, der mindestens 10 dB besser ist, und wechselt dorthin (2–3 s
+  Unterbrechung). Ist der gewählte Access-Point später weg, nimmt es nach 30 s wieder den stärksten.
+- **Durchgang:** Alle 2 Minuten ein Ping zum Router (erst, wenn er in diesem Lauf einmal geantwortet
+  hat – ein Router, der Ping verwirft, löst nichts aus). 3× ohne Antwort → neu verbinden;
+  15 Minuten ohne Router oder 60 Minuten ohne WLAN → Neustart.
+- **Wochen-Neustart:** etwa alle 7 Tage nachts um 3:30 Uhr (ab 6,5 Tagen Laufzeit, spätestens nach
+  7,5 Tagen). Es geht nichts verloren; der Werte-Katalog ist in Sekunden neu gelesen.
+- **Log-Sicherung:** Vor jedem geplanten Neustart und bei WLAN-Störungen wird das Ereignis-Log
+  gesichert; nach dem nächsten Start (auch nach Strom aus) steht es unter
+  *Einstellungen → Ereignisse → Log vor dem letzten Neustart* (`/log-prev.txt`).
+- **Sendeleistung:** *Einstellungen → WLAN*, 8,5–19,5 dBm, wirkt sofort. Standard 8,5 dBm (bei
+  voller Leistung war das Einrichtungs-WLAN des S2 Mini unsichtbar; es bleibt immer bei 8,5 dBm).
+
 ### Feste IP-Adresse
 
 *Einstellungen → IP-Adresse*, Haken „feste IP-Adresse“. Die Felder sind mit den aktuellen
@@ -172,7 +190,7 @@ Versionen – für ein Zurück gibt es den Haken „ältere Version erlauben“.
 erhalten. Per Kommandozeile:
 
 ```sh
-curl -u admin:<passwort> -F "file=@esp-p4d-0.4.7.bin" http://esp-p4d.local/update
+curl -u admin:<passwort> -F "file=@esp-p4d-0.4.8.bin" http://esp-p4d.local/update
 ```
 
 **Einstellungs-Backup:** *Einstellungen → Einstellungs-Backup* lädt eine JSON-Datei mit **allen**
@@ -220,6 +238,8 @@ Dazu die **Vitalwerte** des Boards:
 |---|---|
 | `device.wlan.rssi`, `bssid`, `channel` | Signal (dBm), verbundener Access Point, Kanal |
 | `device.wlan.reconnects`, `connectedFor` | WLAN-Abbrüche seit Start, Sekunden seit der letzten Verbindung (−1 = getrennt) |
+| `device.wlan.roams`, `gwResets`, `gwFails` | Access-Point-Wechsel und Neuverbindungen wegen Router-Ausfall seit Start; Router-Pings ohne Antwort in Folge (`null` = noch nicht geprüft) (ab 0.4.8) |
+| `device.wlan.lastDisconnectReason`, `txPower` | Grund der letzten WLAN-Trennung (ESP-IDF-Code, z. B. 200 = Beacon-Timeout, 201 = Access-Point nicht gefunden), Sendeleistung in dBm (ab 0.4.8) |
 | `device.vital.chipTemp` | interne Chip-Temperatur in °C (±3 °C, liegt über der Raumtemperatur) |
 | `device.vital.resetReason` | Grund des letzten Neustarts: `poweron`, `ext`, `sw` (auch Update), `panic`, `int_wdt`, `task_wdt`, `wdt`, `brownout` |
 | `device.vital.abnormalReset` | `true` nach Absturz, Watchdog oder Spannungseinbruch |
@@ -315,7 +335,8 @@ Die Kesseladressen stehen in der Weboberfläche unter *Werte* bzw. in `/api/valu
 | Kessel „keine Antwort“ | TX/RX tauschen; GND verbunden?; MAX3232 an 3,3 V?; kein anderes p4d an COM1; in der **Konsole** sieht man, ob überhaupt Bytes zurückkommen |
 | Einrichtungs-WLAN nicht sichtbar | Board neu starten; es erscheint nur ohne eingerichtetes WLAN oder nach 5 min ohne Verbindung |
 | Gerät nach Absturz nicht mehr erreichbar, PC zeigt `303A:0002` | Der S2 springt nach einem Absturz in den Download-Modus. Ab- und anstecken, oder `esptool.py --chip esp32s2 --before no_reset --after watchdog_reset read_mac` |
-| Signal schwach (unter −80 dBm) | Board/Antenne anders ausrichten, nicht in Metallgehäuse, ggf. USB-Verlängerung |
+| Signal schwach (unter −80 dBm) | Steht unter *Access Point* ein anderer als der nächste? Ab 0.4.8 wechselt das Gerät selbst; sonst Board/Antenne anders ausrichten, nicht in Metallgehäuse, ggf. USB-Verlängerung, Sendeleistung erhöhen |
+| Gerät war zeitweise weg | *Log vor dem letzten Neustart* bzw. Ereignis-Log ansehen (Grund der Trennung, Router-Pings) |
 | Update abgelehnt | falsche Datei (keine ESP-P4d-Kennung) oder ältere Version → Haken „ältere Version erlauben“ |
 | Werte fehlen nach Kessel-Update | *Werte-Katalog neu lesen* |
 | Uhrzeit fehlt | Zeitserver erreichbar? (`ntpSyncAgo` in `/api/v1/status`) |

@@ -59,6 +59,13 @@ String WebServerManager::deviceJson() {
   }
   w["reconnects"] = _net.reconnects();
   w["connectedFor"] = _net.connectedForSec();
+  w["roams"] = _net.roams();
+  w["gwResets"] = _net.gwResets();
+  int gf = _net.gwFails();
+  if (gf >= 0) w["gwFails"] = gf;
+  else w["gwFails"] = nullptr;
+  w["lastDisconnectReason"] = _net.lastDisconnectReason();
+  w["txPower"] = c.txPower / 4.0;
   Vitals::toJson(doc["vital"].to<JsonObject>());
   JsonObject ap = doc["ap"].to<JsonObject>();
   ap["active"] = _net.isApActive();
@@ -134,6 +141,16 @@ void WebServerManager::handleConfig(AsyncWebServerRequest* request) {
     n.trim();
     if (n.length() <= 64) c.ntpServer = n;
   }
+  bool txChanged = false;
+  if (request->hasParam("txPower", true)) {
+    int q = request->getParam("txPower", true)->value().toInt();
+    if (!DeviceConfig::validTxPower(q)) {
+      request->send(400, "text/plain", "Ungueltige Sendeleistung - nichts gespeichert.");
+      return;
+    }
+    txChanged = q != c.txPower;
+    c.txPower = q;
+  }
   if (request->hasParam("newPassword", true)) {
     String pw = request->getParam("newPassword", true)->value();
     if (pw.length() && pw.length() < 6) {
@@ -143,6 +160,10 @@ void WebServerManager::handleConfig(AsyncWebServerRequest* request) {
     if (pw.length()) c.settingsPassword = pw;
   }
   _config.setConfig(c);
+  if (txChanged) {
+    _net.applyTxPower();
+    Log::add("WLAN-Sendeleistung %.1f dBm", c.txPower / 4.0);
+  }
   Log::add("Einstellungen gespeichert (Name \"%s\")", c.systemName.c_str());
   request->send(200, "text/plain", "Gespeichert. Ein neuer Geraetename und NTP-Server gelten nach einem Neustart.");
 }
@@ -269,6 +290,7 @@ void WebServerManager::begin() {
     doc["ntpServer"] = _config.getConfig().ntpServer;
     doc["apiKey"] = _config.getConfig().apiKey;
     doc["wlanSsid"] = _config.getConfig().wlanSsid;
+    doc["txPower"] = _config.getConfig().txPower;
     // Feste IP: Einstellung + aktuelle Werte (zum Vorbelegen der Felder)
     const DeviceConfig& c = _config.getConfig();
     JsonObject ip = doc["ip"].to<JsonObject>();
@@ -295,6 +317,9 @@ void WebServerManager::begin() {
     res->addHeader("Content-Disposition",
                    "attachment; filename=\"" + _net.hostname() + "-einstellungen.json\"");
     r->send(res);
+  });
+  _server.on(AsyncURIMatcher::exact("/log-prev.txt"), HTTP_GET, [this](AsyncWebServerRequest* r) {
+    if (checkAuth(r)) r->send(200, "text/plain; charset=utf-8", Log::previousText());
   });
   _server.on(AsyncURIMatcher::exact("/log.txt"), HTTP_GET, [this](AsyncWebServerRequest* r) {
     if (checkAuth(r)) r->send(200, "text/plain; charset=utf-8", Log::text());
@@ -443,6 +468,7 @@ void WebServerManager::begin() {
 
 void WebServerManager::loop() {
   if (_restartAtMs && (long)(millis() - _restartAtMs) >= 0) {
+    Log::save("Neustart ueber Weboberflaeche/Update", true);
     delay(100);
     ESP.restart();
   }

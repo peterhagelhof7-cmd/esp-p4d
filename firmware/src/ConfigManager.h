@@ -16,7 +16,8 @@
 //   "ntpServer": "pool.ntp.org",
 //   "summary": ["0x0000", ...],          // Werte fuer /api/v1/summary (leer = alle)
 //   "wlan": {"ssid": "", "psk": "",
-//            "ip": "", "mask": "", "gw": "", "dns1": "", "dns2": "", "ipCheck": false}
+//            "ip": "", "mask": "", "gw": "", "dns1": "", "dns2": "", "ipCheck": false,
+//            "txPower": 34}                // Sendeleistung im WLAN-Betrieb, 0,25 dBm
 // }
 // Feste IP wie beim esp-meshcore-gateway (E40): ip leer = DHCP; ipCheck = neue
 // Adresse beim naechsten Start erst pruefen (siehe NetworkManager).
@@ -38,6 +39,10 @@ struct DeviceConfig {
   // Einmal-Flag: neue feste IP beim naechsten Verbinden erst per DHCP ins Netz,
   // Adresse auf Belegung pruefen, umschalten, Router pruefen; bei Fehler DHCP.
   bool ipPendingCheck = false;
+  // Sendeleistung als WLAN-Client in 0,25 dBm (Werte von wifi_power_t: 34 = 8,5 dBm
+  // ... 78 = 19,5 dBm). Der Einrichtungs-Access-Point sendet immer mit 8,5 dBm.
+  int txPower = 34;
+  static bool validTxPower(int q);
   bool staticIp() const { return ipAddr.length() > 0; }
 };
 

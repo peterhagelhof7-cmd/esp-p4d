@@ -1,9 +1,10 @@
 // ***************************************************************************
 // ESP-P4d - Froeling Lambdatronic S3200 ueber COM1 auslesen (Wemos S2 Mini)
 //
-// Stand 0.2.0: COM1 (Zustand, Werte-Katalog, Werte, Fehlerpuffer), WLAN mit
+// Stand 0.4.8: COM1 (Zustand, Werte-Katalog, Werte, Fehlerpuffer, Menue), WLAN mit
 // Einrichtungs-Access-Point, Weboberflaeche mit COM1-Konsole, Einstellungs-
-// Backup, OTA-Update und API fuer home-central. Historie/CSV und MQTT folgen.
+// Backup, OTA-Update, API fuer home-central; WLAN-Roaming, Router-Pruefung und
+// Wochen-Neustart. MQTT folgt.
 // ***************************************************************************
 #include <Arduino.h>
 #include <LittleFS.h>
@@ -48,6 +49,7 @@ void setup() {
 
   if (!LittleFS.begin(true)) Serial.println("[FS] LittleFS konnte nicht eingebunden werden");
   configManager.begin();
+  Log::rotateSaved();  // Log-Sicherung des vorigen Laufs -> /log-prev.txt
 
   Log::add("Start, Firmware %s, COM1: RX=GPIO%d TX=GPIO%d", DEVICE_FIRMWARE_VERSION, P4_RX_PIN, P4_TX_PIN);
   Vitals::begin();
@@ -115,10 +117,42 @@ static void startNtpOnce() {
   Log::add("NTP: %s", server.length() ? server.c_str() : "pool.ntp.org");
 }
 
+// Geplanter Neustart: Log sichern (ueberlebt auch Strom aus), dann neu starten.
+static void plannedRestart(const char* why) {
+  Log::add("Geplanter Neustart: %s", why);
+  Log::save(why, true);
+  delay(200);
+  ESP.restart();
+}
+
+// Vorbeugender Neustart etwa alle 7 Tage: ab 6,5 Tagen Laufzeit zur naechsten
+// 03:30-Uhr-Gelegenheit, spaetestens nach 7,5 Tagen (ohne gueltige Uhrzeit).
+// Kein Datenverlust: der Werte-Katalog ist in Sekunden neu gelesen, die
+// Historie liegt in home-central/Zabbix.
+static void weeklyRestartCheck() {
+  static unsigned long lastCheck = 0;
+  if (millis() - lastCheck < 30000) return;
+  lastCheck = millis();
+  const unsigned long hour = 3600UL * 1000UL;
+  unsigned long up = Log::uptimeMs();
+  if (up < 156 * hour) return;  // 6,5 Tage
+  bool due = up >= 180 * hour;  // 7,5 Tage
+  time_t t = time(nullptr);
+  if (!due && t > 1700000000) {
+    struct tm lt;
+    localtime_r(&t, &lt);
+    due = lt.tm_hour == 3 && lt.tm_min >= 30;
+  }
+  if (due && !otaManager.uploading()) plannedRestart("Wochen-Neustart");
+}
+
 void loop() {
   esp_task_wdt_reset();
   handleConsole();
+  networkManager.setHold(otaManager.uploading());
   networkManager.loop();
+  if (const char* why = networkManager.restartWanted()) plannedRestart(why);
+  weeklyRestartCheck();
   webServer.loop();
   otaManager.checkStalled();
   startNtpOnce();
